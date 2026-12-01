@@ -104,7 +104,13 @@ export function correctNativeTypeScript(
 		api.registerLspMiddleware(
 			"textDocument/hover",
 			async (result, { params }) => {
-				const signature = (await ask(params))?.signature;
+				const answer = await ask(params);
+				// A typed answer replaces only one that fell back to `any`.
+				const typed =
+					answer?.hover && /\bany\b/.test(JSON.stringify(result ?? "any"))
+						? answer.hover
+						: undefined;
+				const signature = answer?.signature ?? typed;
 				if (!signature) {
 					return result;
 				}
