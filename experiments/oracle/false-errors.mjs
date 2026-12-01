@@ -8,7 +8,8 @@ import path from "node:path";
 const core = createRequire(import.meta.url)(
 	"../../packages/core/dist/index.js",
 );
-const [rootArg, lwcArg, tsArg, strict = "", only = ""] = process.argv.slice(2);
+const [rootArg, lwcArg, tsArg, strict = "", only = "", decorators = ""] =
+	process.argv.slice(2);
 const ts = createRequire(import.meta.url)(path.resolve(tsArg));
 const root = path.resolve(rootArg);
 const scan = await core.scanWorkspace([root]);
@@ -39,6 +40,7 @@ function run(ours, edit = (t) => t) {
 				files.set(file, "declare const x: any;\nexport default x;\n");
 	const options = {
 		allowJs: true,
+		experimentalDecorators: decorators === "legacy",
 		checkJs: true,
 		noEmit: true,
 		strict: strict === "strict",
@@ -104,6 +106,14 @@ console.log(path.basename(root), ts.version, strict, {
 	errorsWithAny: without.size,
 	brokenDeclarations: declarationErrors(),
 });
+const decoratorErrors = (m) =>
+	[...m.keys()].filter((k) => / TS12[0-9][0-9] /.test(k)).length;
+console.log(
+	"  decorator errors, any / ours:",
+	decoratorErrors(without),
+	decoratorErrors(run(true)),
+	decorators || "standard",
+);
 for (const [name, edit] of Object.entries(VARIANTS)) {
 	if (only && only !== name) continue;
 	const added = [...run(true, edit)].filter(([k]) => !without.has(k));

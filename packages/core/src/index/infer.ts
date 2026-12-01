@@ -303,8 +303,12 @@ export class FileResolver {
 			}
 			return NOTHING;
 		}
-		if (previous !== "new" && next !== LT) {
-			const variable = this.variable(name, token);
+		// `index < size` is a comparison unless a whole type can be read.
+		const isGeneric = next === LT && this.typeEnd(token) > token + 1;
+		if (previous !== "new" && !isGeneric) {
+			const variable = this.isTypeArgument(token)
+				? undefined
+				: this.variable(name, token);
 			if (variable)
 				return {
 					references: [
@@ -315,8 +319,16 @@ export class FileResolver {
 						},
 					],
 				};
+			// `Type name`, but not `:bind LIMIT 1`, `insert rec as user` and the like.
 			const isTypePosition =
-				next === Kind.Ident && !NOT_A_TYPE.has(this.word(token + 1));
+				this.isTypeArgument(token) ||
+				previous === "instanceof" ||
+				this.isCastType(token) ||
+				(next === LBRACKET && this.kind(token + 2) === RBRACKET) ||
+				(next === Kind.Ident &&
+					!NOT_A_TYPE.has(this.word(token + 1)) &&
+					!NOT_A_TYPE.has(previous) &&
+					this.kind(token - 1) !== COLON);
 			if (!isTypePosition)
 				for (const type of this.enclosingTypes(this.tokens.start[token])) {
 					const found = this.memberReferences(
@@ -328,6 +340,41 @@ export class FileResolver {
 				}
 		}
 		return this.typeReference(name);
+	}
+
+	/** Whether a name is an argument of a generic type, as in `List<Name>`. */
+	private isTypeArgument(token: number): boolean {
+		for (let i = token - 1; i >= 0 && i > token - 40; i--) {
+			const k = this.kind(i);
+			if (k === LT && this.kind(i - 1) === Kind.Ident) {
+				if (this.typeEnd(i - 1) > token) return true;
+			} else if (
+				k !== Kind.Ident &&
+				k !== DOT &&
+				k !== COMMA &&
+				k !== LT &&
+				k !== GT &&
+				k !== LBRACKET &&
+				k !== RBRACKET
+			)
+				return false;
+		}
+		return false;
+	}
+
+	/** `(Name) operand`. */
+	private isCastType(token: number): boolean {
+		if (this.kind(token - 1) !== LPAREN || this.kind(token + 1) !== RPAREN)
+			return false;
+		// `if (name) operand` has the same shape.
+		if (this.kind(token - 2) === Kind.Ident) return false;
+		const operand = this.kind(token + 2);
+		return (
+			operand === Kind.Ident ||
+			operand === Kind.String ||
+			operand === LPAREN ||
+			operand === LBRACKET
+		);
 	}
 
 	private typeReference(name: string): ReferenceResult {
@@ -495,12 +542,9 @@ export class FileResolver {
 					if (word === "class") return this.instance("System.Type");
 					const token_ = this.sobjectToken(receiver.use, word);
 					if (token_) return token_;
-					// `Schema.SObjectType.X`, `System.Label` and other qualifiers.
-					if (/^(?:system|schema|database)$/i.test(receiver.use.type)) {
-						const qualified = this.namedType(`${receiver.use.type}.${word}`);
-						const bare = qualified ?? this.namedType(this.raw(token));
-						if (bare?.isType) return bare;
-					}
+					// A platform qualifier rules out workspace classes of that name.
+					if (/^(?:system|schema)$/i.test(receiver.use.type))
+						return this.platformQualified(receiver.use.type, this.raw(token));
 					const inner = this.index.resolveType(
 						`${receiver.use.type}.${this.raw(token)}`,
 						receiver.use.file,
@@ -541,6 +585,18 @@ export class FileResolver {
 		return isPlatformClass(name) || this.isSObject(use)
 			? { use, isType: true }
 			: undefined;
+	}
+
+	/** `System.X` or `Schema.X`, which no workspace class can be. */
+	private platformQualified(
+		qualifier: string,
+		name: string,
+	): Value | undefined {
+		const qualified = { type: `${qualifier}.${name}`, file: this.file };
+		if (isPlatformClass(qualified.type))
+			return { use: qualified, isType: true };
+		const object = { type: name, file: this.file };
+		return this.isSObject(object) ? { use: object, isType: true } : undefined;
 	}
 
 	/** `Account.SObjectType`, `Account.Name` (a field token) and the like. */

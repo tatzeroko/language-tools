@@ -150,6 +150,74 @@ describe("expression resolution", () => {
 	});
 });
 
+describe("names without a receiver", () => {
+	const file = "/w/app/classes/Bare.cls";
+	const { define } = workspace({
+		[file]: `public class Bare {
+	private static final String NAME = 'x';
+	private Account rec;
+	private Integer size;
+	private Svc svc;
+	void f(Integer i) {
+		Id a = [SELECT Id FROM Profile WHERE Name = :NAME LIMIT 1].Id;
+		insert rec as user;
+		if (size < i) { return; }
+		while (size > i) { i++; }
+		Boolean b = size < i && i > 2;
+		List<Svc> all = new List<Svc>();
+		Svc local;
+	}
+}`,
+	});
+
+	it("finds members in binds, DML and comparisons", () => {
+		expect(define(file, "NAME LIMIT")).toEqual(["Bare.cls:2 NAME"]);
+		expect(define(file, "rec as user")).toEqual(["Bare.cls:3 rec"]);
+		for (const needle of ["size < i)", "size > i", "size < i &&"])
+			expect(define(file, needle)).toEqual(["Bare.cls:4 size"]);
+	});
+
+	it("still reads types in declarations and generics", () => {
+		for (const needle of ["Svc> all", "Svc>()", "Svc local"])
+			expect(define(file, needle)).toEqual(["Svc.cls:1 Svc"]);
+	});
+});
+
+describe("workspace classes named like platform types", () => {
+	const ws = new SemanticWorkspace();
+	ws.setModel(
+		new WorkspaceModel([
+			parseProject(
+				"/n/sfdx-project.json",
+				'{"packageDirectories":[{"path":"core","package":"Core"},{"path":"extra"}]}',
+			),
+		]),
+	);
+	const body =
+		"{ void f() { Object a = Schema.SoapType.STRING; Object b = SoapType.STRING; } }";
+	ws.update(
+		"/n/extra/SoapType.cls",
+		"public class SoapType { public static String STRING = ''; }",
+	);
+	const at = (file: string, needle: string) => {
+		const text = `public class X ${body}`;
+		return ws
+			.definitions(file, text, text.indexOf(needle) + needle.length - 1)
+			.map((d) => d.file);
+	};
+
+	it("never stand for a name qualified with a platform namespace", () => {
+		expect(at("/n/extra/X.cls", "Schema.SoapType.STRING")).toEqual([]);
+		expect(at("/n/extra/X.cls", "b = SoapType.STRING")).toEqual([
+			"/n/extra/SoapType.cls",
+		]);
+	});
+
+	it("are invisible to a package when they are not packaged", () => {
+		expect(at("/n/core/X.cls", "b = SoapType.STRING")).toEqual([]);
+	});
+});
+
 describe("cross-language navigation", () => {
 	const { define, references } = workspace();
 

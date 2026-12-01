@@ -344,6 +344,9 @@ export class ApexIndex {
 		if (!from || !unit) return from === unit ? "own" : "undeclared";
 		const visibility = this.model.visibility(from, unit);
 		if (visibility === "own") return visibility;
+		// A package never contains or depends on unpackaged source.
+		if (from.packageName !== undefined && unit.packageName === undefined)
+			return undefined;
 		const namespaced = unit.project.namespace !== "";
 		const sameNamespace =
 			unit.project.namespace.toLowerCase() ===

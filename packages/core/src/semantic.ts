@@ -206,6 +206,11 @@ export class SemanticWorkspace {
 		return { relations, complete };
 	}
 
+	/** Imports and template tags of the component whose main script this is. */
+	componentUses(path: string): Span[] {
+		return this.lwcUses([{ kind: "component", file: normalizePath(path) }]);
+	}
+
 	resolver(file: string, text: string): FileResolver {
 		return new FileResolver(
 			this.apex,
