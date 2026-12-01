@@ -56,9 +56,9 @@ suite("TypeScript 7", () => {
 						position,
 					),
 				),
-			(value) => value.includes("query: string"),
+			(value) => value.includes("query?: string"),
 		);
-		assert.match(text, /search\(params: \{ query: string \}\)/);
+		assert.match(text, /search\(params: \{ query\?: string \| null \}\)/);
 	});
 
 	test("goes to the Apex method, with one answer", async () => {

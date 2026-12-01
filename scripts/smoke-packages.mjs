@@ -70,7 +70,7 @@ let received = "";
 server.stdout.on("data", (chunk) => {
 	received += chunk;
 });
-const expected = "go(params: { x: string }): Promise<string>";
+const expected = "go(params: { x?: string | null }): Promise<string>";
 for (let i = 0; i < 100 && !received.includes(expected); i++)
 	await new Promise((r) => setTimeout(r, 100));
 server.kill();

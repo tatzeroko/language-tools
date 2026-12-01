@@ -37,13 +37,11 @@ Lessons the tests now hold:
 declarations and an adjusted config come from memory. The result equals tsserver's on both versions.
 On NPSP: 134 ms to open and check, 113 MB for the compiler process.
 
-**Unavoidable on 7.0, as far as we found:** an extension cannot stop the editor's own server from
-reporting an unresolved `@salesforce/apex` import in TypeScript files or with `checkJs`, and its hover
-says `any`. Plain JavaScript components show no error. Our server still navigates (the extension turns
-this on with `js/ts.experimental.useTsgo`).
-
-**Path for 7.1:** run the overlay process and correct answers through the middleware. Not built: it
-is a beta, its API changed between 7.0 and 7.1, and the contract was only read, not run in VS Code.
+**Correction:** an earlier version of this record called 7.0's errors unavoidable. The TypeScript 7
+extension (1.0.2, bundling 7.0.2) already offers `registerLspMiddleware`. With it, hover, definition and
+missing-module errors are corrected for modules we know, and nothing else; a VS Code test checks that a
+truly missing module is still reported. Without that API the server only adds navigation. Types of
+members (`rows[0].name`) still need the overlay process, which is not built into the extension.
 
 ## Numbers
 
@@ -52,6 +50,8 @@ sent. 0.2.0 took 2.0 s and 433 MB for untyped results.
 
 ## Known gaps
 
-The whole state is sent on every change that moves an offset (332 KB on NPSP, after a 200 ms pause).
-Clients other than VS Code must forward `tatzeroko/typings` themselves. `@wire` parameters are not
-checked, and standard fields without local metadata stay `unknown`.
+The whole state is sent on every change that moves an offset. On NPSP that is 332 KB, 0.2 ms to write and
+0.3 ms to parse, so deltas, which can go stale when tsserver restarts, are not worth it. Generation takes 5 ms.
+Clients other than VS Code must forward `tatzeroko/typings` themselves. Standard fields
+without local metadata are `any`. **Open defect:** with the real `lwc` types (9.6.1) and type checking on, TypeScript
+rejects every `@wire(apexMethod)`, because a function is not a `WireAdapterConstructor` (TS2345).

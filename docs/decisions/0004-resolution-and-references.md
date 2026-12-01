@@ -32,3 +32,23 @@ References over LSP on NPSP: 5-110 ms.
 Not adopted. Resolving every access of NPSP takes about a second; an editor asks for one. No measured
 step is slow enough to pay for native builds. Rust was measured only for lexing (decision 1); NAPI-RS and
 a WASM build of our own were not. Reconsider for whole-workspace diagnostics on every keystroke.
+
+## Independent check (`experiments/oracle`)
+
+A checker (Glade 0.3.18, sandboxed, optional, behind a two-function adapter) reports the type of each probed
+receiver through a deliberately wrong declaration.
+
+| | Answered probes | Agree | Differ | We have no type |
+|---|---|---|---|---|
+| NPSP | 17,424 | 17,326 | 2 | 96 |
+| NebulaLogger | 8,339 | 8,255 | 0 | 84 |
+| apex-recipes | 1,066 | 1,050 | 0 | 16 |
+| fflib | 1,112 | 1,106 | 0 | 6 |
+
+Both differences are the checker's: the source declares `Map<String, Contact>`. A sabotaged resolver produced
+47 differences, so the harness can fail. Not covered: unanswered probes, class names used as receivers, and
+constructs the checker itself misunderstands. Its `definition` request guesses by name and is no oracle.
+
+References, by renaming 231 fflib and 250 apex-recipes declarations: no use the checker reported was missed.
+383 methods we reported are places where the checker stays silent even for a wrong name, and 40 more are
+unconfirmed; those inspected were real uses. Overridable members were excluded, so rename stays off.

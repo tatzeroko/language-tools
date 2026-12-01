@@ -134,7 +134,9 @@ function renderMethod(
 ) {
 	const writer = new Writer(path_);
 	const params = method.params
-		.map((param) => `${param.name}: ${mapper.map(param.type, file)}`)
+		.map(
+			(param) => `${param.name}?: ${mapper.parameter(param.type, file)} | null`,
+		)
 		.join("; ");
 	const result = mapper.map(method.type, file);
 	writer.line('import type * as _ from "../shapes";');
@@ -157,9 +159,7 @@ function renderShapes(
 ) {
 	const writer = new Writer(path_);
 	writer.line('import type * as _ from "./shapes";');
-	writer.line(
-		"export interface SObjectRecord { Id?: string; [field: string]: unknown }",
-	);
+	writer.line("export interface SObjectRecord { [field: string]: any }");
 	for (const shape of mapper.allShapes()) {
 		const base = shape.base ? ` extends _.${shape.base}` : "";
 		writer.line(`export interface ${shape.name}${base} {`);

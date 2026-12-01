@@ -62,10 +62,10 @@ suite("with the official Salesforce extensions", () => {
 						position,
 					),
 				),
-			(value) => value.includes("query: string"),
+			(value) => value.includes("query?: string"),
 		);
 		console.log(`hover: ${JSON.stringify(hover)}`);
-		assert.match(hover, /query: string/);
+		assert.match(hover, /query\?: string/);
 		const definitions = names(
 			await vscode.commands.executeCommand<Answer[]>(
 				"vscode.executeDefinitionProvider",

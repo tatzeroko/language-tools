@@ -57,7 +57,7 @@ describe("WorkspaceService", () => {
 
 	it("publishes documented, typed declarations", () => {
 		const text = declaration("@salesforce/apex/Ctl.search");
-		expect(text).toContain("search(params: { query: string })");
+		expect(text).toContain("search(params: { query?: string | null })");
 		expect(text).toContain("Promise<_.SObjectRecord[]>");
 		expect(text).toContain("@param params.query - The search term.");
 		expect(project()?.modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
@@ -81,12 +81,12 @@ describe("WorkspaceService", () => {
 		service.documentChanged(file, CLASS.replace("string query", "Id[] query"));
 		await service.idle();
 		expect(declaration("@salesforce/apex/Ctl.search")).toContain(
-			"query: string[]",
+			"query?: string[]",
 		);
 		service.documentClosed(file);
 		await service.idle();
 		expect(declaration("@salesforce/apex/Ctl.search")).toContain(
-			"query: string }",
+			"query?: string | null }",
 		);
 	});
 
@@ -120,8 +120,8 @@ describe("WorkspaceService", () => {
 		write("pkg/src/Ctl.cls", CLASS.replace("string query", "Boolean other"));
 		await changed("pkg/sfdx-project.json");
 		const module = "@salesforce/apex/Ctl.search";
-		expect(declaration(module)).toContain("query: string");
-		expect(declaration(module, project("pkg"))).toContain("other: boolean");
+		expect(declaration(module)).toContain("query?: string");
+		expect(declaration(module, project("pkg"))).toContain("other?: boolean");
 		fs.rmSync(at("pkg"), { recursive: true });
 		await changed("pkg");
 		expect(project("pkg")).toBeUndefined();

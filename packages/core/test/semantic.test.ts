@@ -207,8 +207,8 @@ describe("generated declarations", () => {
 		expect(shapes).toContain("kids: _.Svc_Row[];");
 		expect(shapes).toContain('state: "OPEN" | "DONE";');
 		expect(shapes).toMatch(/interface Svc \{\n\tstate: .*\n\tid: string;/);
-		expect(shapes).toContain("Total__c?: number;");
-		expect(shapes).toContain("Parent__r?: _.Order__c;");
+		expect(shapes).toContain("Total__c: number;");
+		expect(shapes).toContain("Parent__r: _.Order__c;");
 		const map = JSON.parse(
 			typings.files["/w/.tatzeroko-virtual/shapes.d.ts.map"],
 		);

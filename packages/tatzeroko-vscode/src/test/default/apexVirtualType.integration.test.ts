@@ -88,7 +88,7 @@ async function expectApexTyping(documentUri: vscode.Uri, documentPath: string) {
 			document.uri,
 			position,
 		)) as vscode.Hover[] | undefined;
-		return hovers?.find((item) => hoverText(item).includes("query: string"));
+		return hovers?.find((item) => hoverText(item).includes("query?: string"));
 	});
 	assert.ok(
 		hover,

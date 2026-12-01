@@ -20,7 +20,7 @@ const PRIMITIVES: Record<string, string> = {
 	datetime: "string",
 	time: "string",
 	blob: "string",
-	object: "unknown",
+	object: "any",
 	void: "void",
 	sobject: "_.SObjectRecord",
 };
@@ -82,10 +82,19 @@ export class ApexTypeMapper {
 		if (element !== undefined) return array(this.map(element, fromFile));
 		const resolved = this.index.resolveType(type, fromFile);
 		if (resolved.length === 1) return this.classShape(resolved[0]);
-		if (resolved.length > 1 || !/^\w+$/.test(type)) return "unknown";
+		if (resolved.length > 1 || !/^\w+$/.test(type)) return "any";
 		const object = this.sobjects.object(type, fromFile);
 		// An unknown plain name is almost always an SObject without metadata here.
 		return object ? this.objectShape(object, fromFile) : "_.SObjectRecord";
+	}
+
+	/**
+	 * Type of a parameter. Apex accepts missing and null values, subclasses and
+	 * partial objects, so only simple values are checked.
+	 */
+	parameter(apexType: string, fromFile: string): string {
+		const type = this.map(apexType, fromFile);
+		return /^(?:string|number|boolean)(?:\[\])*$/.test(type) ? type : "any";
 	}
 
 	private reserve(base: string): string {
@@ -105,11 +114,11 @@ export class ApexTypeMapper {
 		const fields: ShapeField[] = [];
 		for (const field of view.fields.values()) {
 			const { file, position } = field;
-			// Only queried fields are sent, so every one is optional.
+			// Unqueried fields are absent, but optional ones would flag valid reads.
 			fields.push({
 				name: field.name,
 				type: fieldTypeScript(field.type),
-				optional: true,
+				optional: false,
 				file,
 				position,
 			});
@@ -117,7 +126,7 @@ export class ApexTypeMapper {
 			fields.push({
 				name: `${field.name.slice(0, -1)}r`,
 				type: this.map(field.referenceTo, fromFile),
-				optional: true,
+				optional: false,
 				file,
 				position,
 			});
@@ -134,7 +143,7 @@ export class ApexTypeMapper {
 				type.members.map(({ name }) => JSON.stringify(name)).join(" | ") ||
 				"never"
 			);
-		if (type.kind !== "class") return "unknown";
+		if (type.kind !== "class") return "any";
 		const name = this.reserve(
 			[type.outer, type.name].filter(Boolean).join("_"),
 		);
@@ -166,7 +175,15 @@ export class ApexTypeMapper {
 					(found) => found.length === 1 && found[0].type.kind === "class",
 				)?.[0];
 		}
-		this.shapes.set(name, { name, fields: [...fields.values()] });
+		// A subclass instance may be returned, with more properties than we list.
+		const open = type.modifiers.some(
+			(m) => m === "virtual" || m === "abstract",
+		);
+		this.shapes.set(name, {
+			name,
+			...(open ? { base: "SObjectRecord" } : {}),
+			fields: [...fields.values()],
+		});
 		return `_.${name}`;
 	}
 }
