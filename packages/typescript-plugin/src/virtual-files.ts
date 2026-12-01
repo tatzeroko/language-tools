@@ -132,6 +132,10 @@ function virtualFolders(path: string): string[] {
 	return out;
 }
 
+/** Whether a file declares a single Apex method. */
+export const isVirtualMethod = (path: string) =>
+	path.includes(`${VIRTUAL_FOLDER}apex/`);
+
 const isVirtual = (path: string) => path.includes(VIRTUAL_FOLDER);
 
 const moduleState = (projects: ReadonlyArray<Project>) =>

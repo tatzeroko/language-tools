@@ -2,6 +2,12 @@ import { type ChildProcess, spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import {
+	generateTypings,
+	parseProject,
+	SemanticWorkspace,
+	WorkspaceModel,
+} from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 const packageRoot = path.resolve(__dirname, "..");
@@ -208,6 +214,42 @@ describe("plugin in tsserver", () => {
 		});
 		// `any` would report nothing for `gone`.
 		expect(await errors(file)).toEqual([2339]);
+	}, 30000);
+
+	it("goes from a generated declaration to Apex only", async () => {
+		const w = at("w").replace(/\\/g, "/");
+		const apex =
+			"public class Ctl {\n\t/**\n\t * Doc.\n\t */\n\t@AuraEnabled public static List<Row> find(String q) { return null; }\n\tpublic class Row { @AuraEnabled public String name; }\n}\n";
+		write("w/Ctl.cls", apex);
+		const ws = new SemanticWorkspace();
+		const manifest = '{"packageDirectories":[{"path":"."}]}';
+		ws.setModel(
+			new WorkspaceModel([parseProject(`${w}/sfdx-project.json`, manifest)]),
+		);
+		ws.update(`${w}/Ctl.cls`, apex);
+		const typings = generateTypings(
+			{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+			ws.model.projects[0],
+		);
+		const file = write(
+			"w/app/lwc/main/main.js",
+			'import find from "@salesforce/apex/Ctl.find";\nfind({ q: "" }).then((r) => {\nr[0].name;\n});\nconst f = find;\n',
+		);
+		server.send("open", { file });
+		await server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: { projects: [typings] },
+		});
+		expect(await errors(file)).toEqual([]);
+		const go = async (line: number, offset: number) =>
+			(await server.ask("definition", { file, line, offset })).body.map(
+				(d: { file: string; start: { line: number; offset: number } }) =>
+					`${path.basename(d.file)}:${d.start.line}:${d.start.offset}`,
+			);
+		expect(await go(1, 8)).toEqual(["Ctl.cls:5:39"]);
+		expect(await go(2, 1)).toEqual(["Ctl.cls:5:39"]);
+		expect(await go(5, 11)).toEqual(["Ctl.cls:5:39"]);
+		expect(await go(3, 6)).toEqual(["Ctl.cls:6:48"]);
 	}, 30000);
 
 	it("uses a configuration sent before any project exists", async () => {

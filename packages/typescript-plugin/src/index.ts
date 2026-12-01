@@ -1,5 +1,9 @@
 import type * as ts from "typescript/lib/tsserverlibrary";
-import { type ProjectTypings, VirtualFiles } from "./virtual-files";
+import {
+	isVirtualMethod,
+	type ProjectTypings,
+	VirtualFiles,
+} from "./virtual-files";
 
 type Configuration = { readonly projects?: ReadonlyArray<ProjectTypings> };
 
@@ -65,10 +69,36 @@ function init({ typescript }: { typescript: typeof ts }) {
 			scriptFileNames().filter(
 				(file) => !file.includes(SFDX_APEX_STUBS) || !virtual.covers(file),
 			);
+		mergeDefinitions(info.languageService);
 		return info.languageService;
 	}
 
 	return { create, onConfigurationChanged: apply };
+}
+
+/**
+ * One Apex method is one declaration, but TypeScript answers with its constant
+ * and its call signature. Both lead to the same place, so the first is enough.
+ */
+function mergeDefinitions(service: ts.LanguageService) {
+	const first = <T extends { readonly fileName: string }>(
+		definitions: readonly T[] | undefined,
+	) => {
+		const seen = new Set<string>();
+		return definitions?.filter(({ fileName }) => {
+			if (!isVirtualMethod(fileName)) return true;
+			const isNew = !seen.has(fileName);
+			seen.add(fileName);
+			return isNew;
+		});
+	};
+	const atPosition = service.getDefinitionAtPosition.bind(service);
+	service.getDefinitionAtPosition = (...args) => first(atPosition(...args));
+	const withSpan = service.getDefinitionAndBoundSpan.bind(service);
+	service.getDefinitionAndBoundSpan = (...args) => {
+		const result = withSpan(...args);
+		return result && { ...result, definitions: first(result.definitions) };
+	};
 }
 
 const replaceable = ({

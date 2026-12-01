@@ -94,6 +94,16 @@ async function expectApexTyping(documentUri: vscode.Uri, documentPath: string) {
 		hover,
 		`expected hover with generated Apex params type in ${documentPath}`,
 	);
+	const definitions = (
+		(await vscode.commands.executeCommand(
+			"vscode.executeDefinitionProvider",
+			document.uri,
+			position,
+		)) as Array<vscode.Location | vscode.LocationLink>
+	).map((l) =>
+		path.basename("targetUri" in l ? l.targetUri.fsPath : l.uri.fsPath),
+	);
+	assert.deepStrictEqual(definitions, ["ContactController.cls"]);
 	const diagnostics = await waitFor(async () => {
 		const items = vscode.languages.getDiagnostics(document.uri);
 		return items.some(

@@ -115,13 +115,17 @@ class Writer {
 		name: string,
 		after: string,
 		source: { readonly file: string; readonly position: Position },
+		/** Offsets into `after` that lead to the same place. */
+		also: ReadonlyArray<number> = [],
 	) {
-		this.mappings.push({
-			generated: { line: this.lines.length, column: before.length },
-			source: path.posix.relative(path.posix.dirname(this.file), source.file),
-			original: source.position,
-			length: name.length,
-		});
+		const after_ = before.length + name.length;
+		for (const column of [before.length, ...also.map((at) => after_ + at)])
+			this.mappings.push({
+				generated: { line: this.lines.length, column },
+				source: path.posix.relative(path.posix.dirname(this.file), source.file),
+				original: source.position,
+				length: name.length,
+			});
 		this.lines.push(before + name + after);
 	}
 
@@ -157,11 +161,14 @@ function renderMethod(
 		writer.line(renderApexDocBlock(exposed.docText).trimEnd());
 	const name = RESERVED.has(method.name) ? `${method.name}_` : method.name;
 	// Callable, and constructable because that is what `@wire` accepts.
+	const signatures = `: { (${call ? `params: { ${call} }` : "params?: {}"}): Promise<${mapper.map(method.type, file)}>; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wire} }> };`;
 	writer.mapped(
 		"declare const ",
 		name,
-		`: { (${call ? `params: { ${call} }` : "params?: {}"}): Promise<${mapper.map(method.type, file)}>; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wire} }> };`,
+		signatures,
 		{ file, position: exposed ?? { line: 0, column: 0 } },
+		// A call leads to its signature as well, not only to the constant.
+		[signatures.indexOf("("), signatures.indexOf("new (")],
 	);
 	writer.line(`export default ${name};`);
 	writer.finish(files);

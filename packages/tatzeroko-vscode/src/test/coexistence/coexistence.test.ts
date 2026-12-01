@@ -74,8 +74,7 @@ suite("with the official Salesforce extensions", () => {
 			),
 		);
 		console.log(`definitions: ${definitions}`);
-		assert.ok(definitions.some((d) => d.startsWith("ContactController.cls:")));
-		assert.strictEqual(new Set(definitions).size, definitions.length);
+		assert.deepStrictEqual(definitions, ["ContactController.cls:8"]);
 	});
 
 	test("adds component uses without duplicating Apex references", async () => {
