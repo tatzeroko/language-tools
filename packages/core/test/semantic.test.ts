@@ -90,14 +90,21 @@ function workspace(extra: Record<string, string> = {}) {
 		define: (file: string, needle: string, nth = 0) =>
 			show(ws.definitions(file, text(file), position(file, needle, nth))),
 		references: async (file: string, needle: string, nth = 0) =>
-			show(
-				await ws.references(
-					file,
-					text(file),
-					position(file, needle, nth),
-					async (f) => text(f),
-				),
+			show([
+				...(
+					await ws.references(
+						file,
+						text(file),
+						position(file, needle, nth),
+						async (f) => text(f),
+					)
+				).references,
+			]),
+		report: (file: string, needle: string, nth = 0) =>
+			ws.references(file, text(file), position(file, needle, nth), async (f) =>
+				text(f),
 			),
+		show,
 	};
 }
 
@@ -163,13 +170,15 @@ describe("cross-language navigation", () => {
 		]);
 	});
 
-	it("finds typed uses only, leaving out same-named variables", async () => {
+	it("finds uses of one overload, leaving out same-named variables", async () => {
 		expect(await references(BASE, "run(Integer")).toEqual([
 			"Use.cls:5 run",
-			"Use.cls:6 run",
 			"Use.cls:7 run",
-			"Use.cls:8 run",
 			"Use.cls:9 run",
+		]);
+		expect(await references(BASE, "run() {}")).toEqual([
+			"Use.cls:6 run",
+			"Use.cls:8 run",
 		]);
 	});
 
@@ -187,6 +196,95 @@ describe("cross-language navigation", () => {
 			"parent.html:1 c-child-item",
 			"parent.js:3 c/childItem",
 		]);
+	});
+});
+
+describe("overloads, overriding and polymorphism", () => {
+	const files = {
+		"/w/app/classes/I.cls":
+			"public interface I { void act(); String over(Integer i); }",
+		"/w/app/classes/P.cls":
+			"public virtual class P implements I { public void run() {} public virtual void act() {} public virtual String over(Integer i) { return null; } public String over(String s) { return null; } public static void act(Integer i) {} }",
+		"/w/app/classes/S.cls":
+			"public class S extends P { public void run(Integer i) {} public override void act() { super.act(); } }",
+		"/w/app/classes/T.cls":
+			"public class T extends P { public override void act() {} }",
+		"/w/app/classes/Out.cls":
+			"public class Out extends Managed { public void act() {} void f() { act(); } }",
+		"/w/app/classes/Go.cls": `public class Go {
+	void f(I i, P p, S s, T t) {
+		s.run(); s.run(1); s.run(1, 2);
+		i.act();
+		p.act();
+		s.act();
+		t.act();
+		p.over('x'); p.over(1); p.over(unknown.value());
+		unknown.act();
+	}
+}`,
+	};
+	const { define, report, show } = workspace(files);
+	const GO = "/w/app/classes/Go.cls";
+	const at = (name: string) => `/w/app/classes/${name}.cls`;
+
+	it("picks an inherited overload over a nearer one that does not fit", () => {
+		expect(define(GO, "run();")).toEqual(["P.cls:1 run"]);
+		expect(define(GO, "run(1);")).toEqual(["S.cls:1 run"]);
+		expect(define(GO, "run(1, 2)")).toEqual([]);
+	});
+
+	it("picks overloads by argument type, and all of them when undecided", () => {
+		const { ws, text } = workspace(files);
+		const offsets = (needle: string) =>
+			ws
+				.definitions(GO, text(GO), text(GO).indexOf(needle) + 2)
+				.map((d) => text(d.file).slice(d.offset, d.offset + 8));
+		expect(offsets("over('x')")).toEqual(["over(Str"]);
+		expect(offsets("over(1)")).toEqual(["over(Int"]);
+		expect(offsets("over(unk")).toHaveLength(2);
+	});
+
+	const relations = async (name: string, needle: string) => {
+		const { references, undecided, complete } = await report(at(name), needle);
+		return {
+			uses: references
+				.map((r) => `${show([r])[0].replace(/ .*/, "")} ${r.relation}`)
+				.sort(),
+			undecided: show([...undecided]),
+			complete,
+		};
+	};
+
+	it("relates calls through supertypes and to overrides", async () => {
+		expect(await relations("I", "act()")).toEqual({
+			uses: [
+				"Go.cls:4 direct",
+				"Go.cls:5 override",
+				"Go.cls:6 override",
+				"Go.cls:7 override",
+				"S.cls:1 override",
+			],
+			undecided: ["Go.cls:9 act"],
+			complete: true,
+		});
+		expect((await relations("S", "act()")).uses).toEqual([
+			"Go.cls:4 mayDispatch",
+			"Go.cls:5 mayDispatch",
+			"Go.cls:6 direct",
+			"S.cls:1 mayDispatch",
+		]);
+	});
+
+	it("marks uses that fit an unrelated overload as uncertain", async () => {
+		const { references } = await report(at("P"), "over(String");
+		expect(references.map((r) => [show([r])[0], r.certain])).toEqual([
+			["Go.cls:8 over", true],
+			["Go.cls:8 over", false],
+		]);
+	});
+
+	it("says when a type outside the workspace may be involved", async () => {
+		expect((await relations("Out", "act()")).complete).toBe(false);
 	});
 });
 

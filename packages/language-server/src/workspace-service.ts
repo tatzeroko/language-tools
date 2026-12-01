@@ -105,10 +105,15 @@ export class WorkspaceService {
 			: undefined;
 	}
 
-	references(file: string, text: string, offset: number): Promise<Span[]> {
-		return this.workspace.references(file, text, offset, (path) =>
+	async references(
+		file: string,
+		text: string,
+		offset: number,
+	): Promise<ReadonlyArray<Span>> {
+		const report = await this.workspace.references(file, text, offset, (path) =>
 			this.readText(path),
 		);
+		return report.references;
 	}
 
 	/** True when both files belong to the same Salesforce project. */

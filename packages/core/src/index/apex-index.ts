@@ -22,6 +22,20 @@ export type TypeResolution = IndexedType & {
 	readonly visibility: Visibility;
 };
 
+export type MemberOf = {
+	readonly owner: IndexedType;
+	readonly member: ApexMember;
+};
+
+type Hierarchy = {
+	readonly version: number;
+	readonly children: ReadonlyMap<ApexType, IndexedType[]>;
+	readonly ancestors: Map<
+		ApexType,
+		{ readonly types: ReadonlyArray<IndexedType>; readonly complete: boolean }
+	>;
+};
+
 type FileEntry = {
 	readonly facts: ApexFacts;
 	readonly types: ReadonlyArray<IndexedType>;
@@ -46,6 +60,7 @@ export class ApexIndex {
 	/** Lower-case simple name to declarations. */
 	private readonly byName = new Map<string, IndexedType[]>();
 	private changes = 0;
+	private cachedHierarchy?: Hierarchy;
 
 	constructor(private model: WorkspaceModel) {}
 
@@ -77,6 +92,8 @@ export class ApexIndex {
 		this.drop(file);
 		this.store(file, facts);
 		if (changed) this.changes++;
+		// Even a body edit replaces the type objects the hierarchy refers to.
+		this.cachedHierarchy = undefined;
 		return changed;
 	}
 
@@ -134,32 +151,176 @@ export class ApexIndex {
 		return candidates.filter((c) => RANK[c.visibility] === best);
 	}
 
-	/** Finds a member on a type or its resolvable supertypes. */
-	resolveMember(
-		owner: IndexedType,
-		name: string,
-	): Array<{ owner: IndexedType; member: ApexMember }> {
+	/**
+	 * Members of a name on a type and its resolvable supertypes. Of members with
+	 * one signature only the nearest is returned, classes before interfaces.
+	 */
+	resolveMember(owner: IndexedType, name: string): MemberOf[] {
 		const wanted = name.toLowerCase();
-		const seen = new Set<ApexType>();
+		const found = new Map<string, MemberOf>();
+		for (const current of [owner, ...this.ancestors(owner).types])
+			for (const member of current.type.members) {
+				if (member.name.toLowerCase() !== wanted) continue;
+				const key = this.signature(current, member);
+				if (!found.has(key)) found.set(key, { owner: current, member });
+			}
+		return [...found.values()];
+	}
+
+	/** Supertypes, nearest first and classes before interfaces at each level. */
+	ancestors(owner: IndexedType): {
+		readonly types: ReadonlyArray<IndexedType>;
+		/** False when a supertype is outside the workspace or ambiguous. */
+		readonly complete: boolean;
+	} {
+		const cached = this.hierarchy().ancestors.get(owner.type);
+		if (cached) return cached;
+		const seen = new Set<ApexType>([owner.type]);
+		const types: IndexedType[] = [];
+		let complete = true;
 		let level: IndexedType[] = [owner];
 		while (level.length > 0) {
-			const found: Array<{ owner: IndexedType; member: ApexMember }> = [];
 			const next: IndexedType[] = [];
-			for (const current of level) {
-				if (seen.has(current.type)) continue;
-				seen.add(current.type);
-				for (const member of current.type.members)
-					if (member.name.toLowerCase() === wanted)
-						found.push({ owner: current, member });
+			for (const current of level)
 				for (const superType of current.type.superTypes) {
 					const resolved = this.resolveType(superType, current.file);
-					if (resolved.length === 1) next.push(resolved[0]);
+					if (resolved.length !== 1) complete = false;
+					else if (!seen.has(resolved[0].type)) {
+						seen.add(resolved[0].type);
+						next.push(resolved[0]);
+					}
 				}
-			}
-			if (found.length > 0) return found;
+			const rank = ({ type }: IndexedType) =>
+				type.kind === "interface" ? 1 : 0;
+			next.sort((a, b) => rank(a) - rank(b));
+			types.push(...next);
 			level = next;
 		}
-		return [];
+		const result = { types, complete };
+		this.hierarchy().ancestors.set(owner.type, result);
+		return result;
+	}
+
+	/** Every workspace type that extends or implements a type, at any depth. */
+	descendants(owner: IndexedType): IndexedType[] {
+		const { children } = this.hierarchy();
+		const out: IndexedType[] = [];
+		const seen = new Set<ApexType>([owner.type]);
+		const pending = [owner.type];
+		for (let type = pending.pop(); type; type = pending.pop())
+			for (const child of children.get(type) ?? []) {
+				if (seen.has(child.type)) continue;
+				seen.add(child.type);
+				out.push(child);
+				pending.push(child.type);
+			}
+		return out;
+	}
+
+	/** Whether `a` is `b` or inherits from it; undefined when not known. */
+	isSubtype(a: IndexedType, b: IndexedType): boolean | undefined {
+		if (a.type === b.type) return true;
+		const { types, complete } = this.ancestors(a);
+		if (types.some(({ type }) => type === b.type)) return true;
+		return complete ? false : undefined;
+	}
+
+	/**
+	 * Declarations a call to this method may reach, itself included: what it
+	 * overrides or implements, and what overrides or implements any of those.
+	 */
+	overrideFamily({ owner, member }: MemberOf): {
+		readonly members: ReadonlyArray<MemberOf>;
+		/** False when a platform type may declare it too. */
+		readonly complete: boolean;
+	} {
+		if (!isOverridable(member))
+			return { members: [{ owner, member }], complete: true };
+		const key = this.signature(owner, member);
+		const members = new Map<ApexMember, MemberOf>();
+		const visited = new Set<ApexType>();
+		let complete = true;
+		const pending = [owner];
+		for (let type = pending.pop(); type; type = pending.pop()) {
+			if (visited.has(type.type)) continue;
+			visited.add(type.type);
+			const own = type.type.members.filter(
+				(candidate) =>
+					isOverridable(candidate) && this.signature(type, candidate) === key,
+			);
+			for (const candidate of own)
+				members.set(candidate, { owner: type, member: candidate });
+			const up = this.ancestors(type);
+			if (own.length > 0 && !up.complete) complete = false;
+			// Types without the member still connect those above and below them.
+			const declares = (t: IndexedType) =>
+				t.type.members.some(
+					(candidate) =>
+						isOverridable(candidate) && this.signature(t, candidate) === key,
+				);
+			pending.push(...up.types.filter(declares));
+			if (own.length > 0)
+				for (const below of this.descendants(type)) {
+					pending.push(below);
+					// A class may inherit the method for an interface it implements.
+					pending.push(...this.ancestors(below).types.filter(declares));
+				}
+		}
+		return { members: [...members.values()], complete };
+	}
+
+	/** Name, kind and parameter types, spelled the same for equal types. */
+	private signature(owner: IndexedType, member: ApexMember): string {
+		const name = member.name.toLowerCase();
+		if (member.kind !== "method" && member.kind !== "constructor") return name;
+		const types = member.params.map(({ type }) =>
+			this.canonicalType(type, owner.file),
+		);
+		return `${name}(${types.join(",")})`;
+	}
+
+	/** One spelling per type: qualified workspace names, `List<X>` for `X[]`. */
+	canonicalType(type: string, file: string): string {
+		let out = type.replace(/\s+/g, "");
+		for (let before = ""; before !== out; ) {
+			before = out;
+			out = out.replace(
+				/([\w.]+(?:<[^<>]*(?:<[^<>]*>[^<>]*)*>)?)\[\]/g,
+				"List<$1>",
+			);
+		}
+		return out
+			.replace(/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g, (name) => {
+				const found = this.resolveType(name, file);
+				if (found.length !== 1)
+					return name.replace(/^(?:system|schema)\./i, "");
+				const { type: target, unit } = found[0];
+				const path = [target.outer, target.name].filter(Boolean).join(".");
+				return `${unit?.id ?? ""}:${path}`;
+			})
+			.toLowerCase();
+	}
+
+	private hierarchy(): Hierarchy {
+		if (this.cachedHierarchy?.version === this.changes)
+			return this.cachedHierarchy;
+		const children = new Map<ApexType, IndexedType[]>();
+		// Set first, because resolving does not need it but caching does.
+		this.cachedHierarchy = {
+			version: this.changes,
+			children,
+			ancestors: new Map(),
+		};
+		for (const { types } of this.files.values())
+			for (const entry of types)
+				for (const superType of entry.type.superTypes) {
+					const resolved = this.resolveType(superType, entry.file);
+					if (resolved.length !== 1) continue;
+					const list = children.get(resolved[0].type);
+					if (list) list.push(entry);
+					else children.set(resolved[0].type, [entry]);
+				}
+		return this.cachedHierarchy;
 	}
 
 	/**
@@ -222,6 +383,11 @@ export class ApexIndex {
 		return true;
 	}
 }
+
+const isOverridable = ({ kind, modifiers }: ApexMember) =>
+	(kind === "method" || kind === "property") &&
+	!modifiers.includes("static") &&
+	!modifiers.includes("private");
 
 function matches(
 	{ type, unit }: IndexedType,

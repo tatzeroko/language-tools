@@ -1,5 +1,6 @@
-// Renames one declaration at a time and asks a checker which methods stop compiling.
-// node references.mjs <disposable project copy> <targets> <show> -- <oracle command...>
+// Renames one declaration, or one whole override family, and asks a checker which
+// methods stop compiling. Compares with our references.
+// node references.mjs <disposable project copy> <targets> <show> <family|single> -- <oracle command...>
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -9,7 +10,10 @@ const core = createRequire(import.meta.url)(
 	"../../packages/core/dist/index.js",
 );
 const split = process.argv.indexOf("--");
-const [rootArg, targetArg, showArg = "0"] = process.argv.slice(2, split);
+const [rootArg, targetArg, showArg = "0", mode = "single"] = process.argv.slice(
+	2,
+	split,
+);
 const command = process.argv.slice(split + 1);
 const root = path.resolve(rootArg);
 const scan = await core.scanWorkspace([root]);
@@ -20,6 +24,7 @@ for (const f of [...scan.apexFiles, ...scan.lwcFiles, ...scan.sobjectFiles]) {
 	texts.set(f, readFileSync(f, "utf8"));
 	ws.update(f, texts.get(f));
 }
+const read = async (f) => texts.get(f) ?? readFileSync(f, "utf8");
 const lineOf = (f, o) => texts.get(f).slice(0, o).split("\n").length;
 /** Innermost member containing a line, as the checker would blame it. */
 function memberAt(f, line) {
@@ -33,45 +38,33 @@ function memberAt(f, line) {
 		: `${path.relative(root, f)}#`;
 }
 
-// Overridable members break callers and overriders alike, so they are left out.
-const overridden = new Set();
-for (const f of ws.apex.paths())
-	for (const { type } of ws.apex.typesIn(f))
-		for (const s of type.superTypes)
-			for (const r of ws.apex.resolveType(s, f))
-				for (const m of r.type.members)
-					overridden.add(`${m.name.toLowerCase()}`);
+const PLATFORM = /istest|testsetup|future|invocable|http|remoteaction/i;
 const targets = [];
+const taken = new Set();
 for (const f of ws.apex.paths()) {
 	if (!f.endsWith(".cls")) continue;
-	for (const { type } of ws.apex.typesIn(f)) {
-		if (type.kind !== "class") continue;
-		const byName = new Map();
-		for (const m of type.members) {
-			if (!["method", "field", "property"].includes(m.kind)) continue;
-			const key = m.name.toLowerCase();
-			byName.set(key, [...(byName.get(key) ?? []), m]);
-		}
-		for (const [key, members] of byName) {
+	for (const owner of ws.apex.typesIn(f))
+		for (const member of owner.type.members) {
 			if (
-				overridden.has(key) ||
-				members.some(
-					(m) =>
-						m.modifiers.some((x) => /virtual|abstract|override/.test(x)) ||
-						m.annotations.some((a) =>
-							/istest|testsetup|future|invocable|http|remoteaction/i.test(
-								a.name,
-							),
-						),
-				)
+				!["method", "field", "property"].includes(member.kind) ||
+				taken.has(member)
 			)
 				continue;
-			if (members[0].modifiers.includes("testmethod")) continue;
-			targets.push({ f, type, members });
+			if (
+				member.modifiers.includes("testmethod") ||
+				member.annotations.some((a) => PLATFORM.test(a.name))
+			)
+				continue;
+			const family = ws.apex.overrideFamily({ owner, member });
+			// A platform type may demand the name, and then renaming proves nothing.
+			if (!family.complete) continue;
+			const isFamily = family.members.length > 1;
+			if (isFamily !== (mode === "family")) continue;
+			for (const m of family.members) taken.add(m.member);
+			targets.push(family.members);
 		}
-	}
 }
-let seed = 11;
+let seed = 23;
 const random = () => {
 	seed = (seed * 1103515245 + 12345) & 0x7fffffff;
 	return seed / 0x7fffffff;
@@ -80,113 +73,152 @@ for (let i = targets.length - 1; i > 0; i--) {
 	const j = Math.floor(random() * (i + 1));
 	[targets[i], targets[j]] = [targets[j], targets[i]];
 }
-const id = (d) => `${d.file}:${d.line}:${d.column}:${d.code}:${d.message}`;
-const baseline = new Set(
-	check(command, root)
-		.filter((d) => d.severity === "error")
-		.map(id),
-);
+
+function withEdits(edits, run) {
+	const byFile = new Map();
+	for (const e of edits) byFile.set(e.file, [...(byFile.get(e.file) ?? []), e]);
+	try {
+		for (const [f, list] of byFile) {
+			let t = texts.get(f);
+			for (const e of list.sort((a, b) => b.offset - a.offset))
+				t = `${t.slice(0, e.offset)}${e.name}Zz${t.slice(e.offset + e.name.length)}`;
+			writeFileSync(f, t);
+		}
+		return run();
+	} finally {
+		for (const f of byFile.keys()) writeFileSync(f, texts.get(f));
+	}
+}
+const id = (d) => `${d.file}:${d.code}:${d.message}`;
+const errors = () => check(command, root).filter((d) => d.severity === "error");
+const baseline = new Set(errors().map(id));
 const count = {
+	candidates: targets.length,
 	targets: 0,
 	capped: 0,
-	both: 0,
+	confirmed: 0,
+	confirmedUncertain: 0,
 	checkerBlind: 0,
-	falsePositive: 0,
-	interfaceRule: 0,
-	oracleOnly: 0,
+	unconfirmed: 0,
+	missedButUndecided: 0,
+	missed: 0,
+	otherRule: 0,
 };
 const notes = [];
-for (const { f, type, members } of targets.slice(0, +targetArg)) {
-	const text = texts.get(f);
-	const name = members[0].name;
-	const spans = await ws.references(
-		f,
-		text,
-		members[0].offset,
-		async (x) => texts.get(x) ?? readFileSync(x, "utf8"),
-	);
-	const ours = new Set(
-		spans
-			.filter((s) => /\.(cls|trigger)$/.test(s.file))
-			.map((s) => memberAt(s.file, lineOf(s.file, s.offset))),
-	);
-	let mutated = text;
-	for (const m of [...members].sort((a, b) => b.offset - a.offset))
-		mutated = `${mutated.slice(0, m.offset)}${name}Zz${mutated.slice(m.offset + name.length)}`;
-	let diagnostics;
-	try {
-		writeFileSync(f, mutated);
-		diagnostics = check(command, root);
-	} finally {
-		writeFileSync(f, text);
+const unconfirmed = [];
+for (const members of targets.slice(0, +targetArg)) {
+	const name = members[0].member.name;
+	const ours = new Map();
+	const undecided = new Set();
+	for (const { owner, member } of members) {
+		const report = await ws.references(
+			owner.file,
+			texts.get(owner.file),
+			member.offset,
+			read,
+		);
+		for (const r of report.references) {
+			if (!/\.(cls|trigger)$/.test(r.file)) continue;
+			const at = memberAt(r.file, lineOf(r.file, r.offset));
+			const known = ours.get(at) ?? { certain: false, spans: [] };
+			known.certain ||= r.certain;
+			if (!known.spans.some((s) => s.file === r.file && s.offset === r.offset))
+				known.spans.push(r);
+			ours.set(at, known);
+		}
+		for (const u of report.undecided)
+			undecided.add(memberAt(u.file, lineOf(u.file, u.offset)));
 	}
-	const broken = diagnostics.filter(
-		(d) =>
-			d.severity === "error" &&
-			!baseline.has(id(d)) &&
-			d.line &&
-			/\.(cls|trigger)$/.test(d.file ?? ""),
+	const found = withEdits(
+		members.map(({ owner, member }) => ({
+			file: owner.file,
+			offset: member.offset,
+			name: member.name,
+		})),
+		errors,
 	);
-	if (diagnostics.length >= 490) {
+	if (found.length >= 490) {
 		count.capped++;
 		continue;
 	}
-	const theirs = new Set(
-		broken.map((d) => memberAt(path.join(root, d.file), d.line)),
-	);
 	count.targets++;
-	const oursOnly = [];
-	for (const o of ours) {
-		if (theirs.has(o)) count.both++;
-		else oursOnly.push(o);
+	const broken = found.filter(
+		(d) =>
+			!baseline.has(id(d)) && d.line && /\.(cls|trigger)$/.test(d.file ?? ""),
+	);
+	const theirs = new Map(
+		broken.map((d) => [memberAt(path.join(root, d.file), d.line), d.message]),
+	);
+	for (const [at, use] of ours) {
+		if (!theirs.has(at))
+			unconfirmed.push({ name, at, spans: use.spans, certain: use.certain });
+		else if (use.certain) count.confirmed++;
+		else count.confirmedUncertain++;
 	}
-	for (const t of theirs)
-		if (!ours.has(t)) {
-			const message = broken.find(
-				(d) => memberAt(path.join(root, d.file), d.line) === t,
-			).message;
-			if (/must implement/.test(message)) {
-				count.interfaceRule++;
-				continue;
-			}
-			count.oracleOnly++;
-			if (notes.length < +showArg)
-				notes.push(
-					`oracle only ${type.name}.${name}  ${t}  ${broken.find((d) => memberAt(path.join(root, d.file), d.line) === t).message.slice(0, 120)}`,
-				);
-		}
-	// Control: make each unconfirmed use itself wrong. Silence means the checker
-	// does not look there; a complaint means our claim should have shown up.
-	for (const o of oursOnly) {
-		const uses = spans.filter(
-			(s) => memberAt(s.file, lineOf(s.file, s.offset)) === o,
-		);
-		const file = uses[0].file;
-		let edited = texts.get(file);
-		for (const u of [...uses].sort((a, b) => b.offset - a.offset))
-			edited = `${edited.slice(0, u.offset)}${name}Zz${edited.slice(u.offset + u.length)}`;
-		let seen;
-		try {
-			writeFileSync(file, edited);
-			seen = check(command, root);
-		} finally {
-			writeFileSync(file, texts.get(file));
-		}
-		const complained = seen.some(
-			(d) =>
-				d.severity === "error" &&
-				!baseline.has(id(d)) &&
-				memberAt(path.join(root, d.file ?? ""), d.line) === o,
-		);
-		if (!complained) count.checkerBlind++;
+	for (const [at, message] of theirs) {
+		if (ours.has(at)) continue;
+		if (/must implement|does not override|override/i.test(message))
+			count.otherRule++;
+		else if (undecided.has(at)) count.missedButUndecided++;
 		else {
-			count.falsePositive++;
+			count.missed++;
 			if (notes.length < +showArg)
 				notes.push(
-					`FALSE POSITIVE? ${type.name}.${name}  ${o}  line ${lineOf(file, uses[0].offset)}`,
+					`MISSED ${members[0].owner.type.name}.${name}  ${at}  ${message.slice(0, 140)}`,
 				);
 		}
 	}
 }
-console.log(path.basename(root), { candidates: targets.length, ...count });
+// Control: make unconfirmed uses themselves wrong. Silence means the checker does not
+// look there. Only one per method in a round, because it reports one kind per method.
+let pending = unconfirmed;
+while (pending.length > 0) {
+	const methods = new Set();
+	const round = [];
+	const rest = [];
+	for (const u of pending) {
+		if (round.length < 150 && !methods.has(u.at)) {
+			methods.add(u.at);
+			round.push(u);
+		} else rest.push(u);
+	}
+	const seen = withEdits(
+		round.flatMap((u) =>
+			u.spans.map((s) => ({
+				file: s.file,
+				offset: s.offset,
+				name: texts.get(s.file).slice(s.offset, s.offset + s.length),
+			})),
+		),
+		errors,
+	);
+	const blamed = new Set(
+		seen
+			.filter((d) => !baseline.has(id(d)) && d.line)
+			.map((d) => memberAt(path.join(root, d.file), d.line)),
+	);
+	for (const u of round) {
+		if (!blamed.has(u.at)) count.checkerBlind++;
+		else {
+			count.unconfirmed++;
+			const s = u.spans[0];
+			const line = texts
+				.get(s.file)
+				.split("\n")
+				[lineOf(s.file, s.offset) - 1].trim();
+			const qualified = /[.]\s*$/.test(
+				texts.get(s.file).slice(Math.max(0, s.offset - 3), s.offset),
+			);
+			count[qualified ? "unconfirmedQualified" : "unconfirmedBare"] =
+				(count[qualified ? "unconfirmedQualified" : "unconfirmedBare"] ?? 0) +
+				1;
+			if (qualified && notes.length < +showArg)
+				notes.push(
+					`UNCONFIRMED${u.certain ? "" : " (uncertain)"} ${u.name}  ${path.basename(s.file)}:${lineOf(s.file, s.offset)}  ${line.slice(0, 100)}`,
+				);
+		}
+	}
+	pending = rest;
+}
+console.log(path.basename(root), mode, count);
 for (const n of notes) console.log("  ", n);

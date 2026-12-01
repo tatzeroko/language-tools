@@ -1,6 +1,11 @@
 import type { ApexMember, ApexType } from "../apex/facts";
 import { Kind, type Tokens, tokenize } from "../apex/lexer";
-import type { ApexIndex, IndexedType, TypeResolution } from "./apex-index";
+import type {
+	ApexIndex,
+	IndexedType,
+	MemberOf,
+	TypeResolution,
+} from "./apex-index";
 
 import { isPlatformClass, isSObjectName, platformMember } from "./platform";
 
@@ -55,6 +60,30 @@ export type Value = {
 	readonly use: TypeUse;
 	/** The expression names a type rather than an instance. */
 	readonly isType: boolean;
+};
+
+/** Argument types of a call; undefined for each one that is not known. */
+type Arguments = ReadonlyArray<TypeUse | undefined>;
+
+type Category =
+	| { readonly kind: "workspace"; readonly type: IndexedType }
+	| { readonly kind: "primitive" | "collection"; readonly group: string }
+	/** An SObject or a platform class. Which of them is not known. */
+	| { readonly kind: "platform" };
+
+/** Primitives that convert to each other implicitly share a group. */
+const PRIMITIVE_GROUPS: Record<string, string> = {
+	string: "text",
+	id: "text",
+	integer: "number",
+	long: "number",
+	double: "number",
+	decimal: "number",
+	boolean: "boolean",
+	date: "time",
+	datetime: "time",
+	time: "clock",
+	blob: "blob",
 };
 
 type Variable = { readonly type: string; readonly offset: number };
@@ -140,6 +169,22 @@ export class FileResolver {
 		for (let i = 0; i < count; i++)
 			if (end[i] - start[i] === wanted.length && this.word(i) === wanted)
 				yield { offset: start[i], token: i };
+	}
+
+	/**
+	 * Whether an unresolved name could still be a member or type of that name.
+	 * Names in strings and labels never reach this; declared variables do not.
+	 */
+	isUndecided(token: number, isType: boolean): boolean {
+		const afterDot = this.kind(token - 1) === DOT;
+		if (isType)
+			return !afterDot || this.evaluate(this.beforeDot(token)) === undefined;
+		if (afterDot) return this.evaluate(this.beforeDot(token)) === undefined;
+		// A bare name belongs to an enclosing type, so only its gaps matter.
+		return this.enclosingTypes(this.tokens.start[token]).some((type) => {
+			const entry = this.types.find((candidate) => candidate.type === type);
+			return entry !== undefined && !this.index.ancestors(entry).complete;
+		});
 	}
 
 	/** Tokens preceded by a dot: the member accesses of the file. */
@@ -240,7 +285,7 @@ export class FileResolver {
 					receiver: receiver.use,
 				};
 		}
-		return this.memberReferences(receiver.use, name, this.argumentCount(token));
+		return this.memberReferences(receiver.use, name, this.arguments(token));
 	}
 
 	private resolveBare(token: number): ReferenceResult {
@@ -252,7 +297,7 @@ export class FileResolver {
 				const found = this.memberReferences(
 					{ type: qualifiedName(type), file: this.file },
 					name,
-					this.argumentCount(token),
+					this.arguments(token),
 				);
 				if (found.references.length > 0) return found;
 			}
@@ -296,7 +341,7 @@ export class FileResolver {
 	private memberReferences(
 		use: TypeUse,
 		name: string,
-		argumentCount: number | undefined,
+		args: Arguments | undefined,
 	): ReferenceResult {
 		const targets =
 			elementType(use.type) === undefined
@@ -304,8 +349,7 @@ export class FileResolver {
 				: [];
 		if (targets.length !== 1) {
 			const isField =
-				argumentCount === undefined &&
-				this.fieldType?.(use, name) !== undefined;
+				args === undefined && this.fieldType?.(use, name) !== undefined;
 			return {
 				references: isField
 					? [{ kind: "sobjectField", object: use, field: name }]
@@ -314,19 +358,17 @@ export class FileResolver {
 			};
 		}
 		const [via] = targets;
-		let found = this.index
+		const candidates = this.index
 			.resolveMember(via, name)
 			.filter(({ member }) =>
-				argumentCount === undefined
+				args === undefined
 					? member.kind !== "method" && member.kind !== "constructor"
 					: member.kind === "method",
 			);
-		if (argumentCount !== undefined && found.length > 1) {
-			const sameCount = found.filter(
-				({ member }) => member.params.length === argumentCount,
-			);
-			if (sameCount.length > 0) found = sameCount;
-		}
+		const found =
+			args === undefined
+				? candidates.slice(0, 1)
+				: this.selectOverloads(candidates, args);
 		return {
 			references: found.map(({ owner, member }) => ({
 				kind: "member",
@@ -336,6 +378,73 @@ export class FileResolver {
 			})),
 			receiver: use,
 		};
+	}
+
+	/**
+	 * Overloads a call can mean. An overload is dropped only when an argument
+	 * certainly does not fit it; what remains undecided is returned whole.
+	 */
+	private selectOverloads(
+		candidates: ReadonlyArray<MemberOf>,
+		args: Arguments,
+	): ReadonlyArray<MemberOf> {
+		const fits = candidates
+			.filter(({ member }) => member.params.length === args.length)
+			.map((candidate) => ({
+				candidate,
+				fit: candidate.member.params.map((param, i) =>
+					this.fit(args[i], { type: param.type, file: candidate.owner.file }),
+				),
+			}))
+			.filter(({ fit }) => !fit.includes("no"));
+		const exact = fits.filter(({ fit }) => fit.every((f) => f === "exact"));
+		return (exact.length === 1 ? exact : fits).map(
+			({ candidate }) => candidate,
+		);
+	}
+
+	private fit(
+		argument: TypeUse | undefined,
+		parameter: TypeUse,
+	): "exact" | "maybe" | "no" {
+		if (!argument) return "maybe";
+		const a = this.index.canonicalType(argument.type, argument.file);
+		const p = this.index.canonicalType(parameter.type, parameter.file);
+		if (a === p) return "exact";
+		const left = this.classify(argument);
+		const right = this.classify(parameter);
+		if (!left || !right) return "maybe";
+		// A workspace class may extend or implement the platform's.
+		const mixed = [left.kind, right.kind];
+		if (mixed.includes("platform") && mixed.includes("workspace"))
+			return "maybe";
+		if (left.kind !== right.kind) return "no";
+		if (left.kind === "workspace" && right.kind === "workspace")
+			return this.index.isSubtype(left.type, right.type) === false
+				? "no"
+				: "maybe";
+		if (left.kind === "primitive" && right.kind === "primitive")
+			return left.group === right.group ? "maybe" : "no";
+		if (left.kind === "collection" && right.kind === "collection")
+			return left.group === right.group ? "maybe" : "no";
+		return "maybe";
+	}
+
+	/** Broad category of a type, or undefined when it may accept anything. */
+	private classify(use: TypeUse): Category | undefined {
+		const name = use.type.toLowerCase().replace(/^system\./, "");
+		const collection = /^(list|set|map)</.exec(name)?.[1];
+		if (collection || name.endsWith("[]"))
+			return { kind: "collection", group: collection ?? "list" };
+		const group = PRIMITIVE_GROUPS[name];
+		const found = this.index.resolveType(use.type, use.file);
+		if (found.length === 1) return { kind: "workspace", type: found[0] };
+		if (found.length > 1) return undefined;
+		if (group) return { kind: "primitive", group };
+		// `Object` takes anything, and other generics may be interfaces of lists.
+		return /^(?:object|.*[<>].*)$/.test(name)
+			? undefined
+			: { kind: "platform" };
 	}
 
 	/** Type of the expression whose last token is `end`. */
@@ -352,7 +461,7 @@ export class FileResolver {
 	private evaluatePostfix(end: number): Value | undefined {
 		const k = this.kind(end);
 		if (k === Kind.String) return this.instance("String");
-		if (k === Kind.Number) return this.instance("Integer");
+		if (k === Kind.Number) return this.instance(numberType(this.raw(end)));
 		if (k === Kind.Ident) return this.evaluateName(end);
 		const open = this.pairs[end];
 		if (open < 0) return undefined;
@@ -401,7 +510,11 @@ export class FileResolver {
 				return this.memberType(receiver.use, this.raw(token), undefined);
 			}
 			const chain = this.identChainEndingAt(token);
-			return chain ? this.namedType(chain.join(".")) : undefined;
+			if (!chain) return undefined;
+			// Only an SObject has this, so its name need not be known.
+			return word === "sobjecttype" && chain.length > 1
+				? this.instance("Schema.SObjectType")
+				: this.namedType(chain.join("."));
 		}
 		const [enclosing] = this.enclosingTypes(this.tokens.start[token]);
 		if (word === "this")
@@ -463,18 +576,18 @@ export class FileResolver {
 	}
 
 	private call(name: number): Value | undefined {
-		const count = this.argumentCount(name);
+		const args = this.arguments(name);
 		if (this.kind(name - 1) === DOT) {
 			const receiver = this.evaluate(this.beforeDot(name));
 			if (!receiver) return undefined;
 			const accessor = receiver.isType
 				? this.sobjectStatic(receiver.use, this.word(name))
 				: undefined;
-			return accessor ?? this.memberType(receiver.use, this.raw(name), count);
+			return accessor ?? this.memberType(receiver.use, this.raw(name), args);
 		}
 		for (const type of this.enclosingTypes(this.tokens.start[name])) {
 			const own = { type: qualifiedName(type), file: this.file };
-			const value = this.memberType(own, this.raw(name), count);
+			const value = this.memberType(own, this.raw(name), args);
 			if (value) return value;
 		}
 		return undefined;
@@ -483,9 +596,9 @@ export class FileResolver {
 	private memberType(
 		use: TypeUse,
 		name: string,
-		argumentCount: number | undefined,
+		args: Arguments | undefined,
 	): Value | undefined {
-		const { references } = this.memberReferences(use, name, argumentCount);
+		const { references } = this.memberReferences(use, name, args);
 		const types = new Map<string, TypeUse>();
 		for (const reference of references) {
 			if (reference.kind === "member") {
@@ -504,7 +617,7 @@ export class FileResolver {
 			return { use: only, isType: false };
 		}
 		if (types.size > 1) return undefined;
-		const type = this.platformType(use, name, argumentCount !== undefined);
+		const type = this.platformType(use, name, args !== undefined);
 		return type ? { use: { type, file: use.file }, isType: false } : undefined;
 	}
 
@@ -813,25 +926,43 @@ export class FileResolver {
 		return !isType && this.variable(chain[0], at) ? undefined : chain;
 	}
 
-	/** Arguments of the call after a name, or undefined when it is not called. */
-	private argumentCount(name: number): number | undefined {
+	/**
+	 * Types of the arguments after a name, undefined for each one not known. The
+	 * result itself is undefined when the name is not called.
+	 */
+	private arguments(name: number): Arguments | undefined {
 		const open = name + 1;
 		if (this.kind(open) !== LPAREN) return undefined;
 		const close = this.pairs[open];
 		if (close < 0) return undefined;
-		if (close === open + 1) return 0;
-		let count = 1;
-		for (let i = open + 1; i < close; i++) {
+		if (close === open + 1) return [];
+		const out: Array<TypeUse | undefined> = [];
+		let from = open + 1;
+		for (let i = from; i <= close; i++) {
 			const k = this.kind(i);
-			if ((k === LPAREN || k === LBRACKET || k === LBRACE) && this.pairs[i] > 0)
-				i = this.pairs[i];
-			else if (k === LT) {
+			if (i < close && (k === LPAREN || k === LBRACKET || k === LBRACE)) {
+				if (this.pairs[i] > 0) i = this.pairs[i];
+			} else if (k === LT) {
 				// Skip generics so `new Map<A, B>()` counts as one argument.
 				const end = this.typeEnd(i - 1);
 				if (end > i) i = end - 1;
-			} else if (k === COMMA) count++;
+			} else if (k === COMMA || i === close) {
+				out.push(this.argumentType(from, i - 1));
+				from = i + 1;
+			}
 		}
-		return count;
+		return out;
+	}
+
+	private argumentType(first: number, last: number): TypeUse | undefined {
+		// Only a whole postfix expression; operators and casts change the type.
+		if (this.expressionStart(last) !== first) return undefined;
+		if (/^(?:null|true|false)$/.test(this.word(last)) && first === last)
+			return this.word(last) === "null"
+				? undefined
+				: { type: "Boolean", file: this.file };
+		const value = this.evaluate(last);
+		return value && !value.isType ? value.use : undefined;
 	}
 
 	/** The token before `.name` or `?.name`. */
@@ -888,6 +1019,12 @@ export class FileResolver {
 	private word(i: number) {
 		return this.kind(i) === Kind.Ident ? this.raw(i).toLowerCase() : "";
 	}
+}
+
+function numberType(literal: string): string {
+	if (/l$/i.test(literal)) return "Long";
+	if (/d$/i.test(literal)) return "Double";
+	return literal.includes(".") ? "Decimal" : "Integer";
 }
 
 export const qualifiedName = ({ outer, name }: ApexType) =>

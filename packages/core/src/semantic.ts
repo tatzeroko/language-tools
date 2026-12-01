@@ -19,6 +19,28 @@ export type Span = {
 	readonly length: number;
 };
 
+export type Relation =
+	/** Resolves to the declaration itself. */
+	| "direct"
+	/** A call through a supertype, which may run the declaration. */
+	| "mayDispatch"
+	/** A use of a declaration that overrides it. */
+	| "override";
+
+export type Reference = Span & {
+	readonly relation: Relation;
+	/** False when the use also fits a declaration that is not related. */
+	readonly certain: boolean;
+};
+
+export type ReferenceReport = {
+	readonly references: ReadonlyArray<Reference>;
+	/** Same-named uses whose receiver has no known type. */
+	readonly undecided: ReadonlyArray<Span>;
+	/** False when a type outside the workspace may declare the symbol too. */
+	readonly complete: boolean;
+};
+
 const SCHEMA_MODULE = "@salesforce/schema/";
 
 type Symbol_ =
@@ -95,39 +117,93 @@ export class SemanticWorkspace {
 	}
 
 	/**
-	 * Uses of the symbol at an offset, without its declaration. Apex uses whose
-	 * receiver has an unknown type are left out.
+	 * Uses of the symbol at an offset, without its declaration, together with the
+	 * places that could not be decided.
 	 */
 	async references(
 		path: string,
 		text: string,
 		offset: number,
 		readText: (file: string) => Promise<string | undefined>,
-	): Promise<Span[]> {
+	): Promise<ReferenceReport> {
 		const file = normalizePath(path);
 		const symbols = this.symbolsAt(file, text, offset);
-		// Overloads of one method count as the same symbol.
 		const names = new Set(symbols.map(nameOf));
-		if (symbols.length === 0 || names.size > 1) return [];
+		if (symbols.length === 0 || names.size > 1)
+			return { references: [], undecided: [], complete: false };
 		const [symbol] = symbols;
-		const out: Span[] = this.lwcUses(symbols);
-		if (symbol.kind === "component") return out;
-		const keys = new Set(symbols.map(keyOf));
+		const references: Reference[] = this.lwcUses(symbols).map((span) => ({
+			...span,
+			certain: true,
+			relation: "direct",
+		}));
+		const undecided: Span[] = [];
+		if (symbol.kind === "component")
+			return { references, undecided, complete: true };
+
+		const targets = new Set(symbols.map(keyOf));
+		const { relations, complete } = this.relations(symbols);
 		const name = nameOf(symbol);
 		for (const candidate of this.apex.filesMentioning(name)) {
 			const source = candidate === file ? text : await readText(candidate);
 			if (source === undefined) continue;
 			const resolver = this.resolver(candidate, source);
 			for (const { offset: at, token } of resolver.occurrences(name)) {
-				const uses = resolver
-					.resolveToken(token)
-					.references.flatMap((reference) => this.toSymbol(reference));
-				if (!uses.some((use) => keys.has(keyOf(use)))) continue;
+				const span = { file: candidate, offset: at, length: name.length };
+				const resolved = resolver.resolveToken(token);
+				const uses = resolved.references.flatMap((reference) =>
+					this.toSymbol(reference),
+				);
 				if (uses.some((use) => isDeclaration(use, candidate, at))) continue;
-				out.push({ file: candidate, offset: at, length: name.length });
+				if (uses.length === 0) {
+					if (
+						resolved.references.length === 0 &&
+						resolver.isUndecided(token, symbol.kind === "type")
+					)
+						undecided.push(span);
+					continue;
+				}
+				const related = uses.flatMap((use) => {
+					const key = keyOf(use);
+					if (targets.has(key)) return ["direct" as const];
+					const relation = relations.get(key);
+					return relation ? [relation] : [];
+				});
+				if (related.length === 0) continue;
+				references.push({
+					...span,
+					certain: related.length === uses.length,
+					relation: related.includes("direct") ? "direct" : related[0],
+				});
 			}
 		}
-		return out;
+		return { references, undecided, complete };
+	}
+
+	/** Other declarations whose calls can reach the symbols, or the reverse. */
+	private relations(symbols: ReadonlyArray<Symbol_>): {
+		readonly relations: ReadonlyMap<string, Relation>;
+		readonly complete: boolean;
+	} {
+		const relations = new Map<string, Relation>();
+		let complete = true;
+		for (const symbol of symbols) {
+			if (symbol.kind !== "member") continue;
+			const family = this.apex.overrideFamily(symbol);
+			if (!family.complete) complete = false;
+			for (const { owner, member } of family.members) {
+				if (member === symbol.member) continue;
+				const below = this.apex.isSubtype(owner, symbol.owner) === true;
+				const above = this.apex.isSubtype(symbol.owner, owner) === true;
+				// Neither: a sibling that shares a base, whose calls never arrive here.
+				if (!below && !above) continue;
+				relations.set(
+					keyOf({ kind: "member", owner, member }),
+					above ? "mayDispatch" : "override",
+				);
+			}
+		}
+		return { relations, complete };
 	}
 
 	resolver(file: string, text: string): FileResolver {
@@ -307,9 +383,6 @@ const nameOf = (symbol: Symbol_): string => {
 
 function keyOf(symbol: Symbol_): string {
 	const { file, offset } = spanOf(symbol);
-	// Overloads share a key, because their call sites are often ambiguous.
-	if (symbol.kind === "member" && symbol.member.kind === "method")
-		return `${file}\0${symbol.owner.type.offset}\0${symbol.member.name.toLowerCase()}`;
 	return `${file}\0${offset}`;
 }
 
