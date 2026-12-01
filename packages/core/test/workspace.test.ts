@@ -1,0 +1,164 @@
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as path from "node:path";
+import { describe, expect, it } from "vitest";
+import {
+	ApexIndex,
+	isRelevantPath,
+	normalizePath,
+	parseProject,
+	scanWorkspace,
+	WorkspaceModel,
+} from "../src";
+
+const project = (root: string, manifest: object) =>
+	parseProject(`${root}/sfdx-project.json`, JSON.stringify(manifest));
+
+function monorepo() {
+	const model = new WorkspaceModel([
+		project("/w", {
+			packageDirectories: [
+				{ path: "force-app" },
+				{
+					path: "pkgs/sales",
+					package: "Sales",
+					dependencies: [{ package: "Core@1.2.0-1" }],
+				},
+				{ path: "pkgs/core", package: "Core" },
+				{ path: "pkgs/other", package: "Other" },
+			],
+		}),
+		project("/w/managed", {
+			namespace: "p360",
+			packageDirectories: [{ path: "src", package: "P360" }],
+		}),
+		project("/w-sibling", { packageDirectories: [{ path: "src" }] }),
+	]);
+	const index = new ApexIndex(model);
+	const add = (file: string, text: string) => index.update(file, text);
+	add("/w/force-app/Util.cls", "public class Util { void a() {} }");
+	add("/w/managed/src/Util.cls", "public class Util { void b() {} }");
+	add("/w/managed/src/Api.cls", "global class Api { global class In {} }");
+	add("/w/pkgs/core/Core.cls", "public virtual class Core { void run() {} }");
+	add("/w/pkgs/other/Shared.cls", "public class Shared {}");
+	add("/w/pkgs/core/Shared.cls", "public class Shared {}");
+	add("/w/pkgs/sales/Sale.cls", "public class Sale extends Core {}");
+	return { model, index };
+}
+
+describe("WorkspaceModel", () => {
+	it("gives files to the deepest project and unit, not to prefix siblings", () => {
+		const { model } = monorepo();
+		expect(model.projectOf("/w/managed/src/A.cls")?.namespace).toBe("p360");
+		expect(model.projectOf("/w-sibling/src/A.cls")?.root).toBe("/w-sibling");
+		expect(model.unitOf("/w/pkgs/core/A.cls")?.packageName).toBe("Core");
+		expect(model.unitOf("/w/scripts/A.cls")).toBeUndefined();
+	});
+
+	it("strips alias versions from dependencies", () => {
+		const { model } = monorepo();
+		expect(model.unitOf("/w/pkgs/sales/A.cls")?.dependencies).toEqual([
+			{ name: "Core" },
+		]);
+	});
+
+	it("reports broken manifests without throwing", () => {
+		expect(parseProject("/x/sfdx-project.json", "{").problems).toHaveLength(2);
+		expect(
+			project("/x", { packageDirectories: [{ path: "../../etc" }] }),
+		).toMatchObject({
+			units: [],
+			problems: [expect.stringMatching(/escapes/)],
+		});
+	});
+});
+
+describe("ApexIndex", () => {
+	it("keeps same-named classes of different namespaces apart", () => {
+		const { index } = monorepo();
+		const at = (from: string) =>
+			index.resolveType("Util", from).map((r) => r.file);
+		expect(at("/w/force-app/X.cls")).toEqual(["/w/force-app/Util.cls"]);
+		expect(at("/w/managed/src/X.cls")).toEqual(["/w/managed/src/Util.cls"]);
+	});
+
+	it("crosses namespaces only when qualified and global", () => {
+		const { index } = monorepo();
+		const from = "/w/force-app/X.cls";
+		expect(index.resolveType("p360.Api", from)).toMatchObject([
+			{ file: "/w/managed/src/Api.cls", visibility: "undeclared" },
+		]);
+		expect(index.resolveType("Api", from)).toEqual([]);
+		expect(index.resolveType("p360.Util", from)).toEqual([]);
+	});
+
+	it("prefers declared dependencies over undeclared packages", () => {
+		const { index } = monorepo();
+		expect(index.resolveType("shared", "/w/pkgs/sales/Sale.cls")).toMatchObject(
+			[{ file: "/w/pkgs/core/Shared.cls", visibility: "declared" }],
+		);
+	});
+
+	it("returns every candidate when a reference is ambiguous", () => {
+		const { index } = monorepo();
+		expect(index.resolveType("Shared", "/w/force-app/X.cls")).toHaveLength(2);
+	});
+
+	it("finds inherited members across packages", () => {
+		const { index } = monorepo();
+		const [sale] = index.typesIn("/w/pkgs/sales/Sale.cls");
+		expect(index.resolveMember(sale, "RUN")).toMatchObject([
+			{ owner: { file: "/w/pkgs/core/Core.cls" } },
+		]);
+	});
+
+	it("terminates on cyclic inheritance", () => {
+		const { index } = monorepo();
+		index.update("/w/force-app/A.cls", "class A extends B {}");
+		index.update("/w/force-app/B.cls", "class B extends A {}");
+		const [a] = index.typesIn("/w/force-app/A.cls");
+		expect(index.resolveMember(a, "nope")).toEqual([]);
+	});
+
+	it("reports declaration changes but not body edits", () => {
+		const { index } = monorepo();
+		const file = "/w/force-app/Util.cls";
+		const before = index.declarationVersion;
+		expect(
+			index.update(file, "// moved\npublic class Util { void a() { go(); } }"),
+		).toBe(false);
+		expect(index.declarationVersion).toBe(before);
+		expect(index.update(file, "public class Util { void z() {} }")).toBe(true);
+		expect(index.remove(file)).toBe(true);
+		expect(index.resolveType("Util", "/w/force-app/X.cls")).toEqual([]);
+	});
+});
+
+describe("scanWorkspace", () => {
+	it("collects projects and sources, skipping hidden and dependency folders", async () => {
+		const root = normalizePath(
+			fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "tz core "))),
+		);
+		const write = (file: string, text: string) => {
+			fs.mkdirSync(path.dirname(`${root}/${file}`), { recursive: true });
+			fs.writeFileSync(`${root}/${file}`, text);
+		};
+		try {
+			write("sfdx-project.json", '{"packageDirectories":[{"path":"f"}]}');
+			write("f/classes/A.cls", "class A {}");
+			write("f/lwc/btn/btn.js", "");
+			write("f/lwc/btn/__tests__/btn.test.js", "");
+			write("node_modules/x/B.cls", "class B {}");
+			write(".sfdx/C.cls", "class C {}");
+			const scan = await scanWorkspace([root, root]);
+			expect(scan.model.projects).toHaveLength(1);
+			expect(scan.apexFiles).toEqual([`${root}/f/classes/A.cls`]);
+			expect(scan.lwcFiles).toEqual([`${root}/f/lwc/btn/btn.js`]);
+			expect(isRelevantPath(root, `${root}/f/classes/A.cls`)).toBe(true);
+			expect(isRelevantPath(root, `${root}/node_modules/x/B.cls`)).toBe(false);
+			expect(isRelevantPath(root, `${root}/.git/index`)).toBe(false);
+		} finally {
+			fs.rmSync(root, { recursive: true, force: true });
+		}
+	});
+});

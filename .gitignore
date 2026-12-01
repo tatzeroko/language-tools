@@ -144,3 +144,5 @@ dist
 .sf
 .tatzeroko
 *.vsix
+
+experiments/**/node_modules

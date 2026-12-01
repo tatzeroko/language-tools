@@ -1,0 +1,21 @@
+{
+	"name": "@tatzeroko/core",
+	"private": true,
+	"description": "Editor-independent Salesforce workspace model, Apex facts and symbol linking.",
+	"version": "0.0.0",
+	"author": "Tatzeroko Contributors",
+	"license": "Apache-2.0",
+	"main": "dist/index.js",
+	"types": "dist/index.d.ts",
+	"files": [
+		"dist"
+	],
+	"scripts": {
+		"build": "tsc",
+		"test": "vitest run"
+	},
+	"devDependencies": {
+		"@types/node": "^25.0.3",
+		"typescript": "^5.9.3"
+	}
+}
