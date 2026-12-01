@@ -227,6 +227,38 @@ class Engine {
 		};
 	}
 
+	/**
+	 * Files outside the index that mention a name as text: metadata, pages, tests.
+	 * They may or may not mean the symbol, so they are counted, not claimed.
+	 */
+	elsewhere(name) {
+		let out = "";
+		try {
+			out = execFileSync(
+				"git",
+				["-C", this.root, "grep", "-lwIF", "-z", "--untracked", "-e", name],
+				{
+					encoding: "utf8",
+					maxBuffer: 1e9,
+					stdio: ["ignore", "pipe", "ignore"],
+				},
+			);
+		} catch {}
+		const files = out
+			.split("\0")
+			.filter((f) => f && !this.texts.has(path.join(this.root, f)))
+			.sort();
+		const kinds = {};
+		for (const f of files) {
+			const kind =
+				/\/(__tests__|__mocks__)\//.exec(f)?.[1] ??
+				/\.([\w]+)(?:-meta\.xml)?$/.exec(f)?.[1] ??
+				"other";
+			kinds[kind] = (kinds[kind] ?? 0) + 1;
+		}
+		return { total: files.length, kinds, at: files.slice(0, 5) };
+	}
+
 	/** Uses grouped by the declaration they are in, which is what one edits. */
 	async references(query, { limit = 50 } = {}) {
 		const found = this.find(query).filter((d) => d.file);
@@ -272,6 +304,7 @@ class Engine {
 		const open_ = [...undecided.values()]
 			.map((u) => this.loc(u.file, u.offset))
 			.sort();
+		const elsewhere = this.elsewhere(query.split(/[./]/).at(-1));
 		return this.answer({
 			query,
 			declarations: found.map((d) => `${d.kind} ${this.loc(d.file, d.offset)}`),
@@ -286,7 +319,16 @@ class Engine {
 						},
 					}
 				: {}),
-			complete: complete && open_.length === 0,
+			indexed: ["apex", "lwc", "objects"],
+			...(elsewhere.total
+				? {
+						elsewhere: {
+							...elsewhere,
+							why: "not indexed; mentions the name as text",
+						},
+					}
+				: {}),
+			complete: complete && open_.length === 0 && elsewhere.total === 0,
 			...(complete
 				? {}
 				: {
