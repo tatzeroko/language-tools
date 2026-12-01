@@ -62,3 +62,53 @@ export function sourceMap(
 		mappings: lines.map((segments) => segments.join(",")).join(";"),
 	});
 }
+
+/** Where a generated position comes from; undefined when it is not mapped. */
+export function originalPosition(
+	map: string,
+	line: number,
+	column: number,
+): (Position & { readonly source: string }) | undefined {
+	const { sources, mappings } = JSON.parse(map) as {
+		sources: string[];
+		mappings: string;
+	};
+	let source = 0;
+	let sourceLine = 0;
+	let sourceColumn = 0;
+	let found: (Position & { source: string }) | undefined;
+	for (const [i, segments] of mappings.split(";").entries()) {
+		let generated = 0;
+		if (i > line) break;
+		for (const segment of segments ? segments.split(",") : []) {
+			const [g, s, l, c] = decode(segment);
+			generated += g;
+			source += s;
+			sourceLine += l;
+			sourceColumn += c;
+			if (i === line && generated === column)
+				found = {
+					source: sources[source],
+					line: sourceLine,
+					column: sourceColumn,
+				};
+		}
+	}
+	return found;
+}
+
+function decode(segment: string): number[] {
+	const out: number[] = [];
+	let value = 0;
+	let shift = 0;
+	for (const character of segment) {
+		const digit = BASE64.indexOf(character);
+		value |= (digit & 31) << shift;
+		shift += 5;
+		if (digit & 32) continue;
+		out.push(value & 1 ? -(value >> 1) : value >> 1);
+		value = 0;
+		shift = 0;
+	}
+	return out;
+}

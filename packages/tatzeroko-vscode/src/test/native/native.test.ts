@@ -2,6 +2,7 @@ import * as assert from "node:assert";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import { hoverText, poll } from "../support";
+import { assertTypedProbe, typedProbePath } from "../typed-probe";
 
 const file = path.join(
 	vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? "",
@@ -77,5 +78,36 @@ suite("TypeScript 7", () => {
 			(list) => list.includes("ContactController.cls"),
 		);
 		assert.deepStrictEqual(targets, ["ContactController.cls"]);
+	});
+
+	test("has exact types, none of them silently any", async () => {
+		await assertTypedProbe();
+	});
+
+	test("knows the type and declaration of a member", async () => {
+		const probe = await vscode.workspace.openTextDocument(typedProbePath());
+		const at = probe.positionAt(probe.getText().indexOf("].name;") + 3);
+		const hover = await poll(
+			async () =>
+				hoverText(
+					await vscode.commands.executeCommand<vscode.Hover[]>(
+						"vscode.executeHoverProvider",
+						probe.uri,
+						at,
+					),
+				),
+			(value) => value.includes("string"),
+		);
+		assert.match(hover, /name: string/);
+		const targets = (
+			await vscode.commands.executeCommand<
+				Array<vscode.Location | vscode.LocationLink>
+			>("vscode.executeDefinitionProvider", probe.uri, at)
+		).map((l) => {
+			const [uri, range] =
+				"targetUri" in l ? [l.targetUri, l.targetRange] : [l.uri, l.range];
+			return `${path.basename(uri.fsPath)}:${range.start.line + 1}`;
+		});
+		assert.deepStrictEqual(targets, ["TypedController.cls:4"]);
 	});
 });

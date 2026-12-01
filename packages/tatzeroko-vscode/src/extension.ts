@@ -10,6 +10,7 @@ import {
 import {
 	correctNativeTypeScript,
 	nativeTypeScript,
+	nativeTypeScriptPath,
 	usesNativeTypeScript,
 } from "./native-typescript";
 
@@ -87,6 +88,7 @@ export async function activate(context: vscode.ExtensionContext) {
 				.get<boolean>("experimental.crossProjectApex", false),
 			// Without plugin or middleware, the server adds answers of its own.
 			scriptNavigation: usesNativeTypeScript() && !native,
+			nativeTypeScript: native ? nativeTypeScriptPath() : undefined,
 		},
 	};
 

@@ -50,6 +50,7 @@
 		"@tatzeroko/core": "workspace:*",
 		"@types/node": "^25.0.3",
 		"esbuild": "^0.27.1",
-		"typescript": "^5.9.3"
+		"typescript": "^5.9.3",
+		"typescript-native": "npm:typescript@7.0.2"
 	}
 }

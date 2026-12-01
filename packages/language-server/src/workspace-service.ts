@@ -91,6 +91,11 @@ export class WorkspaceService {
 		return this.workspace.definitions(file, text, offset);
 	}
 
+	/** Unsaved text of an open file. */
+	openText(file: string): string | undefined {
+		return this.open.get(file);
+	}
+
 	/** Declaration of the Apex method a script's name refers to. */
 	signature(file: string, text: string, offset: number): string | undefined {
 		const module = this.workspace.moduleAt(file, text, offset);

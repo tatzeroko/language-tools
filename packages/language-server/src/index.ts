@@ -1,5 +1,5 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
-import type { Span } from "@tatzeroko/core";
+import { normalizePath, type Span } from "@tatzeroko/core";
 import {
 	createConnection,
 	DidChangeWatchedFilesNotification,
@@ -14,12 +14,15 @@ import {
 	WatchKind,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
+import { NativeOverlay } from "./native-overlay";
 import { WorkspaceService } from "./workspace-service";
 
 type Options = {
 	workspaceRoot?: string;
 	/** Navigate from Apex to targets in other projects. */
 	crossProjectApex?: boolean;
+	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */
+	nativeTypeScript?: string;
 	/** The client has no TypeScript plugin, so answer in scripts as well. */
 	scriptNavigation?: boolean;
 };
@@ -38,6 +41,7 @@ export const startServer = () => {
 	const connection = createConnection(ProposedFeatures.all);
 	const documents = new TextDocuments(TextDocument);
 	let service: WorkspaceService | undefined;
+	let overlay: NativeOverlay | undefined;
 	let options: Options = {};
 	let canWatch = false;
 
@@ -48,10 +52,18 @@ export const startServer = () => {
 				?.dynamicRegistration === true;
 		service = new WorkspaceService({
 			roots: workspaceRoots(params, options),
-			onTypings: (projects) =>
-				void connection.sendNotification("tatzeroko/typings", { projects }),
+			onTypings: (projects) => {
+				overlay?.setTypings(projects);
+				void connection.sendNotification("tatzeroko/typings", { projects });
+			},
 			log: (message) => connection.console.error(message),
 		});
+		if (options.nativeTypeScript)
+			overlay = new NativeOverlay({
+				typescript: options.nativeTypeScript,
+				openText: (file) => service?.openText(normalizePath(file)),
+				log: (message) => connection.console.warn(message),
+			});
 		return {
 			capabilities: {
 				textDocumentSync: TextDocumentSyncKind.Incremental,
@@ -74,6 +86,7 @@ export const startServer = () => {
 	});
 
 	connection.onShutdown(() => {
+		overlay?.dispose();
 		service?.dispose();
 		service = undefined;
 	});
@@ -84,12 +97,16 @@ export const startServer = () => {
 
 	documents.onDidChangeContent(({ document }) => {
 		const file = toPath(document.uri);
-		if (file) service?.documentChanged(file, document.getText());
+		if (!file) return;
+		service?.documentChanged(file, document.getText());
+		overlay?.documentChanged(file);
 	});
 
 	documents.onDidClose(({ document }) => {
 		const file = toPath(document.uri);
-		if (file) service?.documentClosed(file);
+		if (!file) return;
+		service?.documentClosed(file);
+		overlay?.documentChanged(file);
 	});
 
 	const at = (uri: string, position: Position) => {
@@ -155,10 +172,54 @@ export const startServer = () => {
 			const request = at(textDocument.uri, position);
 			if (!service || !request) return null;
 			const { file, text, offset } = request;
+			const signature = service.signature(file, text, offset) ?? null;
+			const definitions = await locations(
+				service.definitions(file, text, offset),
+			);
+			if (signature || definitions.length > 0)
+				return { definitions, signature, hover: null };
+			const hover = await overlay?.hover(file, offset);
+			const target = hover?.definition;
+			const start = target && { line: target.line, character: target.column };
 			return {
-				definitions: await locations(service.definitions(file, text, offset)),
-				signature: service.signature(file, text, offset) ?? null,
+				definitions: target
+					? [
+							{
+								uri: pathToFileURL(target.file).href,
+								range: {
+									start,
+									end: {
+										line: target.line,
+										character: target.column + target.length,
+									},
+								},
+							},
+						]
+					: [],
+				signature: null,
+				hover: hover ? `${hover.name}: ${hover.type}` : null,
 			};
+		},
+	);
+
+	/** What TypeScript 7 would report with our declarations, or null. */
+	connection.onRequest(
+		"tatzeroko/diagnostics",
+		async ({ uri }: { uri: string }) => {
+			const document = documents.get(uri);
+			const file = toPath(uri);
+			if (!overlay || !document || !file) return null;
+			const { version } = document;
+			const found = await overlay.diagnostics(file);
+			// The text moved on meanwhile, so the positions are not its own.
+			if (!found || documents.get(uri)?.version !== version) return null;
+			return found.map(({ start, end, ...rest }) => ({
+				...rest,
+				range: {
+					start: document.positionAt(start),
+					end: document.positionAt(end),
+				},
+			}));
 		},
 	);
 

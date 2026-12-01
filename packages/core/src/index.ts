@@ -7,6 +7,7 @@ export * from "./lwc/lwc-index";
 export * from "./metadata/sobject-index";
 export * from "./semantic";
 export * from "./typings/generate";
+export { originalPosition } from "./typings/source-map";
 export * from "./workspace/model";
 export { isInside, normalizePath } from "./workspace/paths";
 export * from "./workspace/scan";

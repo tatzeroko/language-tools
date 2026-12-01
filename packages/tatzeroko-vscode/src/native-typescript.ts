@@ -22,10 +22,14 @@ type Position = { readonly line: number; readonly character: number };
 type ScriptAnswer = {
 	readonly definitions: ReadonlyArray<unknown>;
 	readonly signature: string | null;
+	readonly hover: string | null;
 } | null;
 
 type Diagnostic = {
 	readonly code?: unknown;
+	readonly message?: string;
+	readonly severity?: number;
+	readonly source?: string;
 	readonly range: { readonly start: Position; readonly end: Position };
 };
 
@@ -37,6 +41,22 @@ export const usesNativeTypeScript = () =>
 	vscode.workspace
 		.getConfiguration("js/ts")
 		.get<boolean>("experimental.useTsgo", false);
+
+/** Errors that depend on types, which only a program with our types can judge. */
+const isSemantic = (code: unknown) => {
+	const n = Number(code);
+	return (n >= 2000 && n < 3000) || (n >= 7000 && n < 7100) || n >= 18000;
+};
+
+/** Folder of the TypeScript package inside its extension. */
+export const nativeTypeScriptPath = () => {
+	const extension = vscode.extensions.getExtension(EXTENSION);
+	return (
+		extension &&
+		vscode.Uri.joinPath(extension.extensionUri, "node_modules", "typescript")
+			.fsPath
+	);
+};
 
 /** The API when TypeScript 7 runs and allows its answers to be changed. */
 export async function nativeTypeScript(): Promise<NativeApi | undefined> {
@@ -98,21 +118,67 @@ export function correctNativeTypeScript(
 		),
 		api.registerLspMiddleware(
 			"textDocument/diagnostic",
-			(result, { params }) => {
+			async (result, { params }) => {
 				const report = result as { items?: ReadonlyArray<Diagnostic> } | null;
 				const uri = (params as { textDocument?: { uri?: string } }).textDocument
 					?.uri;
 				if (!report?.items || !uri) {
 					return result;
 				}
-				const items = report.items.filter(
+				const known = report.items.filter(
 					(item) => !isKnownModule(uri, item, typings()),
 				);
-				return items.length === report.items.length
+				const items = withTypes(known, await askDiagnostics(client, uri));
+				return items.length === report.items.length &&
+					items.every((item, i) => item === report.items?.[i])
 					? result
 					: { ...report, items };
 			},
 		),
+	];
+}
+
+async function askDiagnostics(
+	client: LanguageClient,
+	uri: string,
+): Promise<ReadonlyArray<Diagnostic> | null> {
+	try {
+		return await client.sendRequest("tatzeroko/diagnostics", { uri });
+	} catch {
+		return null;
+	}
+}
+
+/**
+ * TypeScript's own report, corrected by one made with our types. Errors both
+ * agree on stay as they are, with TypeScript's own details.
+ */
+function withTypes(
+	items: ReadonlyArray<Diagnostic>,
+	typed: ReadonlyArray<Diagnostic> | null,
+): ReadonlyArray<Diagnostic> {
+	if (!typed) {
+		return items;
+	}
+	const key = ({ code, range: { start } }: Diagnostic) =>
+		`${code}:${start.line}:${start.character}`;
+	const expected = new Set(typed.map(key));
+	const reported = new Set(items.map(key));
+	const errors = (item: Diagnostic) => item.severity === 1;
+	return [
+		...items.filter(
+			(item) =>
+				!errors(item) || !isSemantic(item.code) || expected.has(key(item)),
+		),
+		...typed
+			.filter((item) => isSemantic(item.code) && !reported.has(key(item)))
+			.map(({ code, message, range, severity }) => ({
+				code,
+				message,
+				range,
+				severity: String(severity) === "warning" ? 2 : 1,
+				source: "ts",
+			})),
 	];
 }
 
