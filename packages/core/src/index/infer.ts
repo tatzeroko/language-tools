@@ -848,6 +848,17 @@ export class FileResolver {
 		let pending: Variable | undefined;
 		for (let i = Math.max(0, from); i < token; i++) {
 			const k = this.kind(i);
+			if (k === LBRACE && this.isInitializer(i)) {
+				// `new Set<T>{a, b}` opens no scope. Nothing is declared inside it.
+				if (this.pairs[i] > 0 && this.pairs[i] < token) i = this.pairs[i];
+				continue;
+			}
+			if (
+				k === RBRACE &&
+				this.pairs[i] >= 0 &&
+				this.isInitializer(this.pairs[i])
+			)
+				continue;
 			if (k === LBRACE) {
 				scopes.push(pending);
 				pending = undefined;
@@ -905,6 +916,12 @@ export class FileResolver {
 		}
 		const param = params.find((p) => p.name.toLowerCase() === wanted);
 		return param && { type: param.type, offset: paramStart };
+	}
+
+	/** Whether a brace holds the values of `new T<...>{}` or `new T[]{}`. */
+	private isInitializer(open: number): boolean {
+		const before = this.kind(open - 1);
+		return before === GT || before === RBRACKET;
 	}
 
 	private statementEnd(from: number): number {

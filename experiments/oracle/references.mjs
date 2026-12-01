@@ -106,6 +106,8 @@ const count = {
 };
 const notes = [];
 const unconfirmed = [];
+/** Places neither confirmed nor refuted: [kind, file:offset, certain, source line]. */
+const unproven = [];
 for (const members of targets.slice(0, +targetArg)) {
 	const name = members[0].member.name;
 	const ours = new Map();
@@ -198,6 +200,17 @@ while (pending.length > 0) {
 			.map((d) => memberAt(path.join(root, d.file), d.line)),
 	);
 	for (const u of round) {
+		for (const x of u.spans)
+			unproven.push([
+				blamed.has(u.at) ? "unconfirmed" : "blind",
+				`${x.file}:${x.offset}`,
+				u.certain,
+				texts
+					.get(x.file)
+					.split("\n")
+					[lineOf(x.file, x.offset) - 1].trim()
+					.slice(0, 90),
+			]);
 		if (!blamed.has(u.at)) count.checkerBlind++;
 		else {
 			count.unconfirmed++;
@@ -220,5 +233,7 @@ while (pending.length > 0) {
 	}
 	pending = rest;
 }
+if (process.env.UNCONFIRMED)
+	writeFileSync(process.env.UNCONFIRMED, JSON.stringify(unproven));
 console.log(path.basename(root), mode, count);
 for (const n of notes) console.log("  ", n);

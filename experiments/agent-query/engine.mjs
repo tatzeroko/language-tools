@@ -18,8 +18,15 @@ export async function open(rootArg) {
 	ws.setModel(scan.model);
 	const texts = new Map();
 	const hash = createHash("sha256");
-	for (const f of [...scan.apexFiles, ...scan.lwcFiles, ...scan.sobjectFiles]) {
-		const text = readFileSync(f, "utf8");
+	const files = new Set([
+		...scan.apexFiles,
+		...scan.lwcFiles,
+		...scan.sobjectFiles,
+		...scan.linkFiles,
+	]);
+	for (const f of files) {
+		// The path says all there is to know, so the text is not read.
+		const text = core.isNamedByPath(f) ? "" : readFileSync(f, "utf8");
 		texts.set(f, text);
 		hash.update(f.slice(root.length)).update("\0").update(text).update("\0");
 		ws.update(f, text);
@@ -319,7 +326,7 @@ class Engine {
 						},
 					}
 				: {}),
-			indexed: ["apex", "lwc", "objects"],
+			indexed: ["apex", "lwc", "objects", "metadata", "jest"],
 			...(elsewhere.total
 				? {
 						elsewhere: {
@@ -484,6 +491,53 @@ class Engine {
 			depth,
 			undecided,
 			complete: complete && undecided === 0 && frontier.length === 0,
+		});
+	}
+
+	/**
+	 * Problems that are certain from source alone. Anything a managed package, the org
+	 * or an unindexed file could explain is left out.
+	 */
+	check() {
+		const problems = [];
+		for (const project of this.model.projects) {
+			const importable = new Set(
+				core
+					.importableMethods(this.ws.apex, project)
+					.map((m) => m.module.toLowerCase()),
+			);
+			for (const file of this.ws.lwc.paths()) {
+				if (this.model.projectOf(file) !== project) continue;
+				for (const { module, offset } of this.ws.lwc.entry(file)?.imports ??
+					[]) {
+					const m = /^@salesforce\/apex\/(\w+)\.(\w+)$/.exec(module);
+					if (!m || importable.has(module.toLowerCase())) continue;
+					const classes = this.find(m[1]).filter(
+						(d) => d.type?.kind === "class",
+					);
+					// Without the class here, it may come from a package.
+					if (classes.length !== 1) continue;
+					const method = classes[0].type.members.find(
+						(x) => x.name.toLowerCase() === m[2].toLowerCase(),
+					);
+					problems.push({
+						at: this.loc(file, offset),
+						code: method ? "apex-not-importable" : "apex-method-missing",
+						message: method
+							? `${m[1]}.${method.name} is not a static @AuraEnabled method`
+							: `${m[1]} has no method ${m[2]}`,
+						related: this.loc(
+							classes[0].file,
+							method?.offset ?? classes[0].offset,
+						),
+					});
+				}
+			}
+		}
+		return this.answer({
+			total: problems.length,
+			problems: problems.sort((a, b) => (a.at < b.at ? -1 : 1)).slice(0, 50),
+			covers: ["@salesforce/apex imports of classes in this workspace"],
 		});
 	}
 

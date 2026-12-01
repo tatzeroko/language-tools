@@ -1,4 +1,4 @@
-// One-shot:    node query.mjs <root> symbol|references|at|impact|packages [argument]
+// One-shot:    node query.mjs <root> symbol|references|at|impact|packages|check [argument]
 // Persistent:  node query.mjs <root> serve     one JSON request per line: {"id":1,"method":"symbol","argument":"X"}
 // MCP (stdio): node query.mjs <root> mcp       minimal, to measure the cost of the tool list
 import { createInterface } from "node:readline";
@@ -6,7 +6,14 @@ import { open } from "./engine.mjs";
 
 const [root, method, argument] = process.argv.slice(2);
 const engine = await open(root);
-const METHODS = new Set(["symbol", "references", "at", "impact", "packages"]);
+const METHODS = new Set([
+	"symbol",
+	"references",
+	"at",
+	"impact",
+	"packages",
+	"check",
+]);
 const call = (name, arg) => {
 	if (!METHODS.has(name)) throw new Error(`unknown method ${name}`);
 	return engine[name](arg);
@@ -21,7 +28,7 @@ const TOOL = {
 			method: {
 				enum: [...METHODS],
 				description:
-					"symbol: declaration of Type, Type.member, Object__c.Field__c or c/component. references: uses of one. at: target at path:line:column. impact: what changes since a git revision reach. packages: boundaries.",
+					"symbol: declaration of Type, Type.member, Object__c.Field__c or c/component. references: uses of one. at: target at path:line:column. impact: what changes since a git revision reach. packages: boundaries. check: certain problems.",
 			},
 			argument: { type: "string" },
 		},

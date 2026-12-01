@@ -150,6 +150,30 @@ describe("expression resolution", () => {
 	});
 });
 
+describe("scopes", () => {
+	const file = "/w/app/classes/Scope.cls";
+	const { define } = workspace({
+		[file]: `public class Scope {
+	void f(Svc a, Svc b) {
+		for (Svc each : new Set<Svc>{ a, b }) { each.run(1); }
+		for (Svc other : new Svc[]{ a }) { other.run(2); }
+		List<Svc> all = new List<Svc>{ a }; all[0].run(3);
+		for (Svc only : all) only.run(4);
+		each.run(5);
+	}
+}`,
+	});
+
+	it("keeps loop variables when the loop iterates over a new collection", () => {
+		for (const call of ["run(1)", "run(2)", "run(3)", "run(4)"])
+			expect(define(file, call)).toEqual(["Base.cls:1 run"]);
+	});
+
+	it("ends them with the loop", () => {
+		expect(define(file, "run(5)")).toEqual([]);
+	});
+});
+
 describe("names without a receiver", () => {
 	const file = "/w/app/classes/Bare.cls";
 	const { define } = workspace({
