@@ -10,3 +10,4 @@ Corpora: NPSP `f5072b4`, NebulaLogger `b792ac8`, apex-recipes `2b45b37`, fflib `
 | [2](0002-no-workspace-writes.md) | Nothing is written to the workspace; declarations live in memory |
 | [3](0003-apex-language-server.md) | Salesforce's Apex server stays a separate experiment |
 | [4](0004-resolution-and-references.md) | Resolve expressions and references across languages, and never guess |
+| [5](0005-agents.md) | Semantic answers for coding agents, as a prototype only |

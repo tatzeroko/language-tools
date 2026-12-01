@@ -45,7 +45,11 @@ On NPSP: 134 ms to open and check, 113 MB for the compiler process.
 extension (1.0.2, bundling 7.0.2) already offers `registerLspMiddleware`. With it, hover, definition and
 missing-module errors are corrected for modules we know, and nothing else; a VS Code test checks that a
 truly missing module is still reported. Without that API the server only adds navigation. Types of
-members (`rows[0].name`) still need the overlay process, which is not built into the extension.
+members (`rows[0].name`) come from a second TypeScript 7.0 process in the server, the extension's own copy, which sees
+the declarations through file system callbacks. Its semantic errors (2000-2999, 7000-7099, from 18000) replace
+TypeScript's; everything else stays. It starts on first use, stops when idle, and is abandoned after three failures,
+leaving TypeScript's answers as they were. 7.1 beta is not accepted: after an edit its API returned old diagnostics in
+our use of it.
 
 ## Numbers
 
@@ -64,3 +68,20 @@ Clients other than VS Code must forward `tatzeroko/typings` themselves. Standard
 Tested in VS Code 1.148 with the core, Apex and LWC extensions 68.12.0 and their Apex server answering: one definition
 per request, no repeated references, and component uses added to Apex references. Not tested: an authorised org,
 their refreshed object definitions, and the separate TypeScript Apex extension.
+
+## `any`, `unknown` and silent failure
+
+`unknown` was tried in each place separately on three projects. For parameters it added no error, and values only flow
+in, so parameters are `unknown` where unchecked. For record fields it added 3 errors to working NPSP code, and for
+results 2 to NebulaLogger, so those stay `any`. Shape fields added none, but only four exist; they stay `any` as results.
+
+Hover is no evidence of a type: it printed `_.Row` while the checker saw `any`. Tests now use exact-type assertions,
+require every generated declaration to check without `skipLibCheck`, and contain `@ts-expect-error` lines in VS Code
+on TypeScript 6 and 7, where a silent `any` becomes an unused expectation. Reintroducing two such defects failed them.
+
+## Decorators
+
+With `experimentalDecorators`, which Salesforce's default config sets, the `lwc` 9.6.1 types reject `@api`, `@track` and
+`@wire` (TS1240, TS1241). A file without any of our declarations fails the same way on 5.9, 6.0 and 7.0, and passes
+without the option. On real components our types add none: 674 before and after in NPSP, 45 in NebulaLogger. This is
+upstream, so it is not hidden. Ours was accepting only functions in `@wire`, and number values without `"$property"`.

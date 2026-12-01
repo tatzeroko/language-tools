@@ -70,3 +70,19 @@ Production components type-checked with our declarations and with `any` instead,
 
 None comes from a wrong type of ours. One is a parameter the Apex method does not have; the others come from what
 TypeScript infers for untyped JavaScript, such as a field first set to `null`.
+
+## Corrections to the above
+
+Three earlier statements were true only at a coarser grain than they claimed:
+
+- *"No false positives in references"* compared names: the oracle renamed all overloads together. `sub.run()` did go to
+  `run(Integer)` in a subclass although `run()` in its base was meant. Members are now resolved by signature, overloads
+  by argument types where those decide, and the oracle renames one signature or one override family.
+- *"No wrong types"* skipped class names as receivers. `Schema.SoapType` went to a workspace class of that name, giving
+  9,865 contradictions in NebulaLogger instead of 87, and no unit test saw it. CI now runs these counts on pinned projects.
+- *"Nothing was missed"* held for fflib and apex-recipes only. NebulaLogger showed a member in a SOQL bind that was
+  neither found nor reported as undecided; `index < size` and `insert rec as user` were siblings.
+
+References now say how they relate (`direct`, `mayDispatch` through a supertype, `override`) and whether they are
+certain, and undecided uses are listed. **Rename stays off:** undecided uses, platform supertypes and files outside the
+index all have to be empty first, and the checker is blind at many overridable calls.
