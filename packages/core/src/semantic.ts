@@ -262,9 +262,20 @@ export class SemanticWorkspace {
 		];
 	}
 
+	/** Components of each project, listed once per question. */
+	private componentsByProject() {
+		const known = new Map<SalesforceProject, ReadonlyMap<string, string>>();
+		return (project: SalesforceProject) => {
+			const found = known.get(project) ?? this.lwc.components(project);
+			known.set(project, found);
+			return found;
+		};
+	}
+
 	/** Uses in metadata, markup and tests. */
 	private linkUses(symbols: ReadonlyArray<Symbol_>): Reference[] {
 		const out = new Map<string, Reference>();
+		const components = this.componentsByProject();
 		const add = (
 			target: string,
 			owner: SalesforceProject | undefined,
@@ -303,11 +314,9 @@ export class SemanticWorkspace {
 							project,
 							true,
 							(use) =>
-								this.lwc
-									.components(
-										this.model.projectOf(use) ?? project ?? NO_PROJECT,
-									)
-									.get(module.replace(/^[^/]+/, "c")) === file,
+								components(
+									this.model.projectOf(use) ?? project ?? NO_PROJECT,
+								).get(module.replace(/^[^/]+/, "c")) === file,
 						);
 			} else if (symbol.kind === "type") {
 				if (symbol.owner.type.outer === undefined)
@@ -452,11 +461,12 @@ export class SemanticWorkspace {
 
 	private lwcUses(symbols: ReadonlyArray<Symbol_>): Span[] {
 		const [symbol] = symbols;
-		if (symbol.kind === "component")
+		if (symbol.kind === "component") {
+			const components = this.componentsByProject();
 			return this.lwc.uses(
-				(module, project) =>
-					this.lwc.components(project).get(module) === symbol.file,
+				(module, project) => components(project).get(module) === symbol.file,
 			);
+		}
 		if (symbol.kind === "member" && symbol.member.kind === "method") {
 			const keys = new Set(symbols.map(keyOf));
 			const modules = new Map<SalesforceProject, Set<string>>();
