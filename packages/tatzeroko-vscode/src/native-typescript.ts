@@ -107,7 +107,7 @@ export function correctNativeTypeScript(
 				const answer = await ask(params);
 				// A typed answer replaces only one that fell back to `any`.
 				const typed =
-					answer?.hover && /\bany\b/.test(JSON.stringify(result ?? "any"))
+					answer?.hover && (!result || /\bany\b/.test(hoverValue(result)))
 						? answer.hover
 						: undefined;
 				const signature = answer?.signature ?? typed;
@@ -142,6 +142,18 @@ export function correctNativeTypeScript(
 			},
 		),
 	];
+}
+
+/** Text of a hover, whichever of the protocol's forms it has. */
+function hoverValue(hover: unknown): string {
+	const contents = (hover as { contents?: unknown }).contents;
+	return (Array.isArray(contents) ? contents : [contents])
+		.map((part: unknown) =>
+			typeof part === "string"
+				? part
+				: ((part as { value?: string } | null)?.value ?? ""),
+		)
+		.join("\n");
 }
 
 async function askDiagnostics(
