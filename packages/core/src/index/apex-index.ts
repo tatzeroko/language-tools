@@ -32,7 +32,11 @@ type Hierarchy = {
 	readonly children: ReadonlyMap<ApexType, IndexedType[]>;
 	readonly ancestors: Map<
 		ApexType,
-		{ readonly types: ReadonlyArray<IndexedType>; readonly complete: boolean }
+		{
+			readonly types: ReadonlyArray<IndexedType>;
+			readonly complete: boolean;
+			readonly outside: ReadonlySet<string>;
+		}
 	>;
 };
 
@@ -172,19 +176,21 @@ export class ApexIndex {
 		readonly types: ReadonlyArray<IndexedType>;
 		/** False when a supertype is outside the workspace or ambiguous. */
 		readonly complete: boolean;
+		/** Supertypes outside the workspace, see `platformName`. */
+		readonly outside: ReadonlySet<string>;
 	} {
 		const cached = this.hierarchy().ancestors.get(owner.type);
 		if (cached) return cached;
 		const seen = new Set<ApexType>([owner.type]);
 		const types: IndexedType[] = [];
-		let complete = true;
+		const outside = new Set<string>();
 		let level: IndexedType[] = [owner];
 		while (level.length > 0) {
 			const next: IndexedType[] = [];
 			for (const current of level)
 				for (const superType of current.type.superTypes) {
 					const resolved = this.resolveType(superType, current.file);
-					if (resolved.length !== 1) complete = false;
+					if (resolved.length !== 1) outside.add(platformName(superType));
 					else if (!seen.has(resolved[0].type)) {
 						seen.add(resolved[0].type);
 						next.push(resolved[0]);
@@ -196,7 +202,7 @@ export class ApexIndex {
 			types.push(...next);
 			level = next;
 		}
-		const result = { types, complete };
+		const result = { types, complete: outside.size === 0, outside };
 		this.hierarchy().ancestors.set(owner.type, result);
 		return result;
 	}
@@ -386,6 +392,14 @@ export class ApexIndex {
 		return true;
 	}
 }
+
+/** A platform type without qualifier, type arguments or letter case. */
+export const platformName = (type: string) =>
+	type
+		.replace(/<.*$/s, "")
+		.replace(/^(?:system|database|schema)\./i, "")
+		.trim()
+		.toLowerCase();
 
 const isOverridable = ({ kind, modifiers }: ApexMember) =>
 	(kind === "method" || kind === "property") &&

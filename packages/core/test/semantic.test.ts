@@ -375,6 +375,25 @@ describe("overloads, overriding and polymorphism", () => {
 		]);
 	});
 
+	it("lists calls through a platform interface as possible", async () => {
+		const { report: find, show: lines } = workspace({
+			"/w/app/classes/Call.cls":
+				"public class Call implements System.Callable { public Object call(String a, Map<String, Object> m) { return null; } }",
+			"/w/app/classes/Through.cls":
+				"public class Through { void f(Callable c, System.Callable d, Comparable e, List<String> l) { c.call('x', null); d.call('y', null); e.call('z', null); l.call('q', null); } }",
+		});
+		const { references, complete } = await find(
+			"/w/app/classes/Call.cls",
+			"call(String",
+		);
+		expect(references.map((r) => [r.relation, r.certain])).toEqual([
+			["mayDispatch", false],
+			["mayDispatch", false],
+		]);
+		expect(lines([...references])).toHaveLength(2);
+		expect(complete).toBe(false);
+	});
+
 	it("says when a type outside the workspace may be involved", async () => {
 		expect((await relations("Out", "act()")).complete).toBe(false);
 	});

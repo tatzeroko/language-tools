@@ -1,5 +1,5 @@
 import type { ApexMember } from "./apex/facts";
-import { ApexIndex, type IndexedType } from "./index/apex-index";
+import { ApexIndex, type IndexedType, platformName } from "./index/apex-index";
 import { type ApexReference, FileResolver } from "./index/infer";
 import { type LwcImport, lwcImports } from "./lwc/facts";
 import { LwcIndex } from "./lwc/lwc-index";
@@ -159,6 +159,7 @@ export class SemanticWorkspace {
 		const targets = new Set(symbols.map(keyOf));
 		const { relations, complete } = this.relations(symbols);
 		const name = nameOf(symbol);
+		const outside = this.outsideTypes(symbols);
 		for (const candidate of this.apex.filesMentioning(name)) {
 			const source = candidate === file ? text : await readText(candidate);
 			if (source === undefined) continue;
@@ -171,6 +172,18 @@ export class SemanticWorkspace {
 				);
 				if (uses.some((use) => isDeclaration(use, candidate, at))) continue;
 				if (uses.length === 0) {
+					// A call through a platform interface that the class implements.
+					if (
+						resolved.receiver &&
+						outside.has(platformName(resolved.receiver.type))
+					) {
+						references.push({
+							...span,
+							certain: false,
+							relation: "mayDispatch",
+						});
+						continue;
+					}
 					if (
 						resolved.references.length === 0 &&
 						resolver.isUndecided(token, symbol.kind === "type")
@@ -193,6 +206,21 @@ export class SemanticWorkspace {
 			}
 		}
 		return { references, undecided, complete };
+	}
+
+	/** Platform types through which an instance method may be called. */
+	private outsideTypes(symbols: ReadonlyArray<Symbol_>): ReadonlySet<string> {
+		const out = new Set<string>();
+		for (const symbol of symbols)
+			if (
+				symbol.kind === "member" &&
+				symbol.member.kind === "method" &&
+				!symbol.member.modifiers.includes("static") &&
+				!symbol.member.modifiers.includes("private")
+			)
+				for (const type of this.apex.ancestors(symbol.owner).outside)
+					out.add(type);
+		return out;
 	}
 
 	/** Other declarations whose calls can reach the symbols, or the reverse. */
