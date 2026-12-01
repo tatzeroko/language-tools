@@ -86,3 +86,20 @@ Three earlier statements were true only at a coarser grain than they claimed:
 References now say how they relate (`direct`, `mayDispatch` through a supertype, `override`) and whether they are
 certain, and undecided uses are listed. **Rename stays off:** undecided uses, platform supertypes and files outside the
 index all have to be empty first, and the checker is blind at many overridable calls.
+
+## Final counts on this build
+
+References, one signature or one override family renamed at a time, compared per method:
+
+| | Renamed | Confirmed | Checker silent even for a wrong name | Unconfirmed | Missed |
+|---|---|---|---|---|---|
+| fflib, single / family | 250 / 101 | 555 / 140 | 186 / 92 | 23 / 19 | 0 (1 listed as undecided) |
+| apex-recipes | 250 / 8 | 547 / 0 | 48 / 36 | 7 / 0 | 0 |
+| NebulaLogger | 120 / 37 | 661 / 37 | 43 / 494 | 26 / 0 | 0 |
+| NPSP | 100 / 60 | 316 / 44 | 141 / 129 | 59 / 10 | 0 |
+
+Of 144 unconfirmed, 105 are unqualified uses within a class, where the checker is known to be inconsistent; these were
+not read one by one this time. Families are weakly supported: 751 of 1,001 of their places are ones the checker does
+not judge, so overridable members rest mostly on unit tests.
+
+Types: NPSP 17,341 of 17,430 agree and 2 differ, both the checker's error; NebulaLogger 6,325 of 6,344 and none differ.
