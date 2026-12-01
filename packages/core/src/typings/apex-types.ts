@@ -97,7 +97,8 @@ export class ApexTypeMapper {
 	 */
 	parameter(apexType: string, fromFile: string): string {
 		const type = this.map(apexType, fromFile);
-		return /^(?:string|number|boolean)(?:\[\])*$/.test(type) ? type : "any";
+		// `unknown` takes the same values as `any` here and cannot spread from it.
+		return /^(?:string|number|boolean)(?:\[\])*$/.test(type) ? type : "unknown";
 	}
 
 	private reserve(base: string): string {

@@ -8,7 +8,7 @@ import path from "node:path";
 const core = createRequire(import.meta.url)(
 	"../../packages/core/dist/index.js",
 );
-const [rootArg, lwcArg, tsArg, strict = ""] = process.argv.slice(2);
+const [rootArg, lwcArg, tsArg, strict = "", only = ""] = process.argv.slice(2);
 const ts = createRequire(import.meta.url)(path.resolve(tsArg));
 const root = path.resolve(rootArg);
 const scan = await core.scanWorkspace([root]);
@@ -26,8 +26,13 @@ const modules = Object.assign({}, ...typings.map((t) => t.modules));
 const generated = Object.assign({}, ...typings.map((t) => t.files));
 const scripts = scan.lwcFiles.filter((f) => f.endsWith(".js"));
 
-function run(ours) {
-	const files = new Map(Object.entries(generated));
+function run(ours, edit = (t) => t) {
+	const files = new Map(
+		Object.entries(generated).map(([f, t]) => [
+			f,
+			f.endsWith(".map") ? t : edit(t),
+		]),
+	);
 	if (!ours)
 		for (const [name, file] of Object.entries(modules))
 			if (name.startsWith("@salesforce/apex/"))
@@ -80,17 +85,82 @@ function run(ours) {
 	}
 	return out;
 }
-const withTypes = run(true);
+/** Replaces `any` by `unknown` in one kind of place. */
+const VARIANTS = {
+	current: (t) => t,
+	"record fields": (t) =>
+		t.replace(/\[field: string\]: any/g, "[field: string]: unknown"),
+	"method results": (t) => t.replace(/Promise<any>/g, "Promise<unknown>"),
+	"shape fields": (t) =>
+		t.replace(/^(\t\w+\??: )any(\[\])*;/gm, "$1unknown$2;"),
+	parameters: (t) =>
+		t
+			.replace(/\?: any \| null/g, "?: unknown")
+			.replace(/\?: any \| string \| null/g, "?: unknown"),
+};
 const without = run(false);
-const added = [...withTypes].filter(([k]) => !without.has(k));
 console.log(path.basename(root), ts.version, strict, {
 	scripts: scripts.length,
-	apexModules: Object.keys(modules).filter((m) =>
-		m.startsWith("@salesforce/apex/"),
-	).length,
 	errorsWithAny: without.size,
-	errorsWithTypes: withTypes.size,
-	addedByUs: added.length,
+	brokenDeclarations: declarationErrors(),
 });
-for (const [k, line] of added.slice(0, 20))
-	console.log("  ", k, "\n       ", line);
+for (const [name, edit] of Object.entries(VARIANTS)) {
+	if (only && only !== name) continue;
+	const added = [...run(true, edit)].filter(([k]) => !without.has(k));
+	const places = Object.values(generated).reduce(
+		(a, t) =>
+			a +
+			(edit(t) === t
+				? 0
+				: edit(t).split("unknown").length - t.split("unknown").length),
+		0,
+	);
+	console.log(
+		`  ${name.padEnd(15)} added ${added.length}`,
+		name === "current" ? "" : `(${places} places)`,
+	);
+	for (const [k, line] of added.slice(0, only ? 30 : 0))
+		console.log("     ", k, "\n          ", line);
+}
+
+/** Errors inside our own declarations. Any is a defect that would turn types into any. */
+function declarationErrors() {
+	const files = new Map(Object.entries(generated));
+	const options = {
+		strict: true,
+		noEmit: true,
+		skipLibCheck: false,
+		target: ts.ScriptTarget.ES2022,
+		module: ts.ModuleKind.ESNext,
+		moduleResolution: ts.ModuleResolutionKind.Bundler,
+		types: [],
+	};
+	const host = ts.createCompilerHost(options);
+	const o = {
+		fileExists: host.fileExists,
+		readFile: host.readFile,
+		directoryExists: host.directoryExists,
+		getSourceFile: host.getSourceFile,
+	};
+	const folders = new Set([...files.keys()].map((f) => path.dirname(f)));
+	host.fileExists = (f) => files.has(f) || o.fileExists.call(host, f);
+	host.readFile = (f) => files.get(f) ?? o.readFile.call(host, f);
+	host.directoryExists = (d) =>
+		folders.has(d) || o.directoryExists.call(host, d);
+	host.getSourceFile = (f, l, ...r) =>
+		files.has(f)
+			? ts.createSourceFile(f, files.get(f), l, true)
+			: o.getSourceFile.call(host, f, l, ...r);
+	const program = ts.createProgram(
+		[...files.keys()].filter((f) => f.endsWith(".d.ts")),
+		options,
+		host,
+	);
+	return ts
+		.getPreEmitDiagnostics(program)
+		.filter((d) => d.file && files.has(d.file.fileName))
+		.map(
+			(d) =>
+				`${path.basename(d.file.fileName)} TS${d.code} ${ts.flattenDiagnosticMessageText(d.messageText, " ").slice(0, 90)}`,
+		);
+}

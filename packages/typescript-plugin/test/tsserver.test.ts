@@ -241,6 +241,15 @@ describe("plugin in tsserver", () => {
 			configuration: { projects: [typings] },
 		});
 		expect(await errors(file)).toEqual([]);
+		// A declaration with errors of its own silently becomes `any`.
+		for (const path_ of Object.keys(typings.files))
+			if (path_.endsWith(".d.ts")) expect(await errors(path_)).toEqual([]);
+		const wrong = write(
+			"w/app/lwc/wrong/wrong.js",
+			'import find from "@salesforce/apex/Ctl.find";\nfind({ q: "" }).then((r) => { r[0].gone; r[0].name.gone; });\n',
+		);
+		server.send("open", { file: wrong });
+		expect(await errors(wrong)).toEqual([2339, 2339]);
 		const go = async (line: number, offset: number) =>
 			(await server.ask("definition", { file, line, offset })).body.map(
 				(d: { file: string; start: { line: number; offset: number } }) =>

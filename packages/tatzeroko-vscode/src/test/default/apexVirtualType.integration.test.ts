@@ -4,6 +4,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 
 import * as vscode from "vscode";
+import { assertTypedProbe } from "../typed-probe";
 
 const fixtureRoot = path.resolve(process.cwd(), "test-fixtures/apex-workspace");
 const documentPath = path.join(
@@ -139,6 +140,11 @@ function hoverText(hover: vscode.Hover | undefined) {
 }
 
 suite("Apex virtual types integration", () => {
+	test("has exact types, none of them silently any", async () => {
+		await activateExtension();
+		await assertTypedProbe();
+	}).timeout(90000);
+
 	for (const fixtureCase of fixtureCases) {
 		test(`exposes generated Apex typings in ${fixtureCase.name}`, async () => {
 			await activateExtension();

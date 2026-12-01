@@ -57,6 +57,8 @@ function errors(script: string): string[] {
 		module: ts.ModuleKind.ESNext,
 		moduleResolution: ts.ModuleResolutionKind.Bundler,
 		experimentalDecorators: true,
+		// Errors in our own declarations would silently turn types into `any`.
+		skipLibCheck: false,
 		types: [],
 		paths: {
 			lwc: ["/w/lwc.d.ts"],
@@ -113,6 +115,23 @@ describe("generated declarations in a compiler", () => {
 		return [rows[0].name.length, rows[0].onlyOnSubclass.x, acc.Name.length, acc.Owner.Name, s.anything.at.all];
 	}
 }`),
+		).toEqual([]);
+	});
+
+	it("have exact types, none of them silently any", () => {
+		expect(
+			errors(`${HEADER}type IsAny<T> = 0 extends 1 & T ? true : false;
+type Same<A, B> = (<T>() => T extends A ? 1 : 2) extends <T>() => T extends B ? 1 : 2 ? true : false;
+type Result<F extends (...a: any) => any> = Awaited<ReturnType<F>>;
+type Params<F extends (...a: any) => any> = NonNullable<Parameters<F>[0]>;
+export const checks: [
+	IsAny<typeof find>, IsAny<Result<typeof find>>, IsAny<Result<typeof find>[0]>,
+	Same<Result<typeof find>[0]["name"], string>, Same<Result<typeof ping>, void>,
+	Same<Params<typeof find>["q"], string | null | undefined>,
+	Same<Params<typeof find>["ids"], string[] | null | undefined>,
+	Same<Params<typeof find>["in"], unknown>,
+] = [false, false, false, true, true, true, true, true];
+`),
 		).toEqual([]);
 	});
 
