@@ -7,6 +7,7 @@
 export class SymbolPool {
 	private readonly strings = new Map<string, string>();
 	private readonly ids = new Map<string, number>();
+	private readonly lists = new Map<string, ReadonlyArray<string>>();
 	private readonly byLower = new Map<string, number>();
 
 	intern(value: string): string {
@@ -29,6 +30,19 @@ export class SymbolPool {
 		}
 		this.ids.set(copy, id);
 		return id;
+	}
+
+	/**
+	 * One frozen list for equal lists. Arrays built by pushing keep room for 17
+	 * entries, which costs more than the few names they usually hold.
+	 */
+	list(values: ReadonlyArray<string>): ReadonlyArray<string> {
+		const key = values.join("\0");
+		const known = this.lists.get(key);
+		if (known) return known;
+		const copy = Object.freeze(values.slice());
+		this.lists.set(key, copy);
+		return copy;
 	}
 
 	lookup(identifier: string): number | undefined {

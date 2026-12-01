@@ -342,10 +342,10 @@ class Parser {
 			kind,
 			name: name.value,
 			...(outer === undefined ? {} : { outer }),
-			modifiers: head.modifiers,
-			annotations: head.annotations,
-			superTypes,
-			members,
+			modifiers: this.pool.list(head.modifiers),
+			annotations: head.annotations.length ? head.annotations.slice() : NONE,
+			superTypes: superTypes.length ? superTypes.slice() : NONE,
+			members: members.slice(),
 			offset: name.offset,
 			end: this.t.end[Math.max(0, this.p - 1)],
 		};
@@ -378,8 +378,8 @@ class Parser {
 			name: name.value,
 			type,
 			params,
-			modifiers: head?.modifiers.length ? head.modifiers : NONE,
-			annotations: head?.annotations.length ? head.annotations : NONE,
+			modifiers: head?.modifiers.length ? this.pool.list(head.modifiers) : NONE,
+			annotations: head?.annotations.length ? head.annotations.slice() : NONE,
 			offset: name.offset,
 			...(doc ? { doc } : {}),
 		};
@@ -485,7 +485,7 @@ class Parser {
 			else if (this.p === before) this.p++;
 		}
 		this.p++;
-		return out.length ? out : NONE;
+		return out.length ? out.slice() : NONE;
 	}
 
 	private bodyOrSemi() {
