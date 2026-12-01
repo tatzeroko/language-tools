@@ -5,7 +5,7 @@ designed to improve the developer experience by extending TypeScript and editor 
 with Salesforce workspace awareness and custom resolution capabilities.
 
 The project focuses on building the **infrastructure required for Salesforce-aware tooling** —
-such as virtual files, custom module resolution, and editor integration —
+such as generated declarations, custom module resolution, and editor integration —
 with deeper Salesforce-specific type intelligence planned for future releases.
 
 ## ✨ What it does (today)
@@ -13,8 +13,8 @@ with deeper Salesforce-specific type intelligence planned for future releases.
 - Salesforce workspace detection and awareness
 - Integration with TypeScript and editor tooling (via TS plugin and language server)
 - Custom file and module resolution for Salesforce project layouts
-- Virtual file support for generated and inferred sources
-- **Apex virtual `.d.ts` generation** — parses `@AuraEnabled` methods in Apex classes and generates TypeScript declaration files for type-safe LWC development
+- **Typed Apex imports** — writes declarations for `@AuraEnabled` methods, including their classes and enums, to a git-ignored `.tatzeroko` folder in each Salesforce project; go to definition opens the Apex method
+- **Several Salesforce projects in one workspace**, each with its own namespace and package boundaries
 - **TypeScript module resolution** for `@salesforce/apex/*` modules and LWC `c/*` components
 
 ## 📦 Monorepo structure
@@ -22,7 +22,7 @@ with deeper Salesforce-specific type intelligence planned for future releases.
 | Package | Description |
 | - | - |
 | <code><a href="packages/tatzeroko-vscode">tatzeroko-vscode</a></code> | Integrates the tooling into VS Code. |
-| <code><a href="packages/typescript-plugin">@tatzeroko/typescript-plugin</a></code> | Extends the TypeScript server with custom resolution and virtual files. |
+| <code><a href="packages/typescript-plugin">@tatzeroko/typescript-plugin</a></code> | Extends the TypeScript server with Salesforce module resolution. |
 | <code><a href="packages/language-server">@tatzeroko/language-server</a></code> | Language server providing editor-facing features and coordination. |
 
 ## 🚀 Getting started

@@ -88,7 +88,6 @@ export async function activate(context: vscode.ExtensionContext) {
 							`[tatzeroko] tsserver request error ${String(error)}`,
 						);
 					});
-					client?.sendNotification("tsserver/response", [seq, undefined]);
 					return;
 				}
 

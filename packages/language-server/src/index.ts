@@ -8,6 +8,7 @@ import {
 	ProposedFeatures,
 	TextDocumentSyncKind,
 	TextDocuments,
+	WatchKind,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { WorkspaceService } from "./workspace-service";
@@ -57,7 +58,11 @@ export const startServer = () => {
 	connection.onInitialized(() => {
 		if (canWatch)
 			void connection.client.register(DidChangeWatchedFilesNotification.type, {
-				watchers: WATCHED.map((globPattern) => ({ globPattern })),
+				watchers: [
+					...WATCHED.map((globPattern) => ({ globPattern })),
+					// Deleted folders, which match none of the patterns above.
+					{ globPattern: "**/*", kind: WatchKind.Delete },
+				],
 			});
 		void service?.initialize();
 	});

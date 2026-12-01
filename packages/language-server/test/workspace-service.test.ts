@@ -95,6 +95,31 @@ describe("WorkspaceService", () => {
 		expect(reloads).toBe(3);
 	});
 
+	it("forgets everything below a deleted folder", async () => {
+		fs.rmSync(at("app"), { recursive: true });
+		service.filesChanged([at("app")]);
+		await service.idle();
+		await service.idle();
+		expect(fs.existsSync(at(SEARCH))).toBe(false);
+		expect(read(".tatzeroko/tsconfig.json")).not.toContain("c/btn");
+	});
+
+	it("does not recreate a deleted project", async () => {
+		write(
+			"pkg/sfdx-project.json",
+			'{"namespace":"ns","packageDirectories":[{"path":"src"}]}',
+		);
+		service.filesChanged([at("pkg/sfdx-project.json")]);
+		await service.idle();
+		expect(fs.existsSync(at("pkg/.tatzeroko"))).toBe(true);
+		fs.rmSync(at("pkg"), { recursive: true });
+		service.documentChanged(at("app/classes/Ctl.cls"), CLASS);
+		await service.idle();
+		service.filesChanged([at("pkg")]);
+		await service.idle();
+		expect(fs.existsSync(at("pkg"))).toBe(false);
+	});
+
 	it("ignores changes in dependency and hidden folders", async () => {
 		const stamp = fs.statSync(at(SEARCH)).mtimeMs;
 		service.filesChanged([

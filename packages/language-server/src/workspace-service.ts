@@ -8,6 +8,7 @@ import {
 	type GeneratedFile,
 	generateTypings,
 	isApexFile,
+	isInside,
 	isLwcFile,
 	isRelevantPath,
 	normalizePath,
@@ -76,12 +77,19 @@ export class WorkspaceService {
 	filesChanged(files: ReadonlyArray<string>) {
 		const relevant = files
 			.map(normalizePath)
-			.filter((file) =>
-				this.options.roots.some((root) => isRelevantPath(root, file)),
+			.filter(
+				(file) =>
+					this.options.roots.some((root) => isRelevantPath(root, file)) ||
+					this.knownBelow(file).length > 0 ||
+					this.hasProjectBelow(file),
 			);
 		if (relevant.length === 0) return;
 		void this.enqueue(async () => {
-			if (relevant.some((file) => file.endsWith("/sfdx-project.json"))) {
+			const projectsChanged = relevant.some(
+				(file) =>
+					file.endsWith("/sfdx-project.json") || this.hasProjectBelow(file),
+			);
+			if (projectsChanged) {
 				await this.rescan();
 				return;
 			}
@@ -139,7 +147,21 @@ export class WorkspaceService {
 		await this.write();
 	}
 
+	private hasProjectBelow(folder: string): boolean {
+		return this.model.projects.some(({ root }) => isInside(root, folder));
+	}
+
+	/** Known files inside a folder. Editors report a deleted folder only once. */
+	private knownBelow(folder: string): string[] {
+		// Files have their own events, and this is a scan over every known path.
+		if (/\.\w+$/.test(folder)) return [];
+		return [...this.index.paths(), ...this.lwcFiles].filter((file) =>
+			isInside(file, folder),
+		);
+	}
+
 	private async refresh(file: string) {
+		for (const known of this.knownBelow(file)) await this.refresh(known);
 		const exists = await fs.stat(file).then(
 			(stat) => stat.isFile(),
 			() => false,
@@ -185,6 +207,9 @@ export class WorkspaceService {
 		files: ReadonlyArray<GeneratedFile>,
 	): Promise<boolean> {
 		const out = `${root}/${OUTPUT_DIRECTORY}`;
+		// The project may be gone; writing would bring its folder back.
+		const manifest = `${root}/sfdx-project.json`;
+		if (!(await fs.stat(manifest).catch(() => undefined))) return false;
 		// A committed link could redirect our writes and deletions elsewhere.
 		for (const directory of [out, `${out}/types`, `${out}/types/apex`]) {
 			const existing = await fs.lstat(directory).catch(() => undefined);
