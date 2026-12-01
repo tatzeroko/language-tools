@@ -28,7 +28,18 @@
 			{
 				"name": "@tatzeroko/typescript-plugin"
 			}
-		]
+		],
+		"configuration": {
+			"title": "Tatzeroko",
+			"properties": {
+				"tatzeroko.experimental.crossProjectApex": {
+					"type": "boolean",
+					"default": false,
+					"scope": "window",
+					"markdownDescription": "Experimental. Go to definition from Apex to classes in other Salesforce projects of the workspace. Reload the window after changing this."
+				}
+			}
+		}
 	},
 	"scripts": {
 		"vscode:prepublish": "pnpm run package",

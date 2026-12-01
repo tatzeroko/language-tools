@@ -2,7 +2,10 @@ import { engine, load } from "./common.mjs";
 
 const e = await engine("core");
 let seed = 7;
-const rnd = (n) => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) % n;
+const rnd = (n) => {
+	seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+	return seed % n;
+};
 const files = process.argv.slice(2).flatMap(load);
 let n = 0;
 let slow = 0;

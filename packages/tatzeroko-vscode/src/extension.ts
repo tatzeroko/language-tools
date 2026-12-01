@@ -54,7 +54,14 @@ export async function activate(context: vscode.ExtensionContext) {
 		documentSelector: [
 			{ scheme: "file", language: "javascript" },
 			{ scheme: "file", language: "typescript" },
+			// By pattern, so this works without a Salesforce extension installed.
+			{ scheme: "file", pattern: "**/*.{cls,trigger}" },
 		],
+		initializationOptions: {
+			crossProjectApex: vscode.workspace
+				.getConfiguration("tatzeroko")
+				.get<boolean>("experimental.crossProjectApex", false),
+		},
 	};
 
 	client = new LanguageClient(

@@ -1,75 +1,87 @@
 import type * as ts from "typescript/lib/tsserverlibrary";
-import { decorateLanguageService } from "./language-service";
-import { findSalesforceWorkspaceRoot } from "./lib/salesforce";
-import { hasEquivalentProjectCounterpart } from "./lib/ts";
-import { loadFile } from "./lib/ts/file";
-import { setupSessionHandlers } from "./session-handler";
-import WorkspaceContext from "./workspaceContext";
+import { createResolver } from "./resolver";
 
-function init(modules: { typescript: typeof ts }) {
-	const { typescript } = modules;
+const RELOAD_COMMAND = "_tatzeroko/reload";
+
+const SFDX_APEX_STUBS = "/.sfdx/typings/lwc/apex/";
+
+const handledSessions = new WeakSet<ts.server.Session>();
+
+/**
+ * Resolves Salesforce modules to the declarations the language server writes to
+ * `.tatzeroko`. A jsconfig that extends `.tatzeroko/tsconfig.json` needs no
+ * plugin; this covers configs that do not, on TypeScript 6 and older.
+ */
+function init({ typescript }: { typescript: typeof ts }) {
+	const resolver = createResolver(typescript.sys);
 
 	function create(info: ts.server.PluginCreateInfo) {
-		const rawWorkspace = findSalesforceWorkspaceRoot(
-			typescript,
-			info.project.getCurrentDirectory(),
-		);
-		if (!rawWorkspace) {
-			return info.languageService;
+		const host = info.languageServiceHost;
+		const original = host.resolveModuleNameLiterals?.bind(host);
+		if (original) {
+			host.resolveModuleNameLiterals = (literals, containingFile, ...rest) => {
+				const resolved = original(literals, containingFile, ...rest);
+				return resolved.map((resolution, i) => {
+					const file = resolver.resolve(literals[i].text, containingFile);
+					// User configuration wins, except over the sfdx stubs typed `any`.
+					if (!file || !replaceable(resolution)) return resolution;
+					return {
+						...resolution,
+						resolvedModule: {
+							resolvedFileName: file,
+							extension: extensionOf(typescript, file),
+							isExternalLibraryImport: false,
+						},
+					};
+				});
+			};
 		}
-		const workspace = typescript.server.toNormalizedPath(rawWorkspace);
-
-		const projectName = info.project.getProjectName();
-		if (
-			projectName.endsWith("jsconfig.json") &&
-			hasEquivalentProjectCounterpart(typescript, projectName)
-		) {
-			return info.languageService;
-		}
-
-		setupSessionHandlers(info.session, typescript);
-
-		const workspaceCtx = WorkspaceContext.getOrCreate(workspace);
-		const isNew = !workspaceCtx.hasProject(info.project);
-		workspaceCtx.registerProject(info.project, info.languageServiceHost);
-		if (isNew) {
-			workspaceCtx.setDefinitions(typescript, workspaceCtx.definitions);
-		}
-
-		return decorateLanguageService(
-			workspace,
-			typescript,
-			info.languageServiceHost,
-			info.languageService,
-			workspaceCtx.vfs,
-			info.project,
-			info.project.projectService,
-			() => workspaceCtx.unregisterProject(info.project),
-		);
+		// An ambient declaration beats any resolution, so the sfdx stubs must go.
+		const scriptFileNames = host.getScriptFileNames.bind(host);
+		host.getScriptFileNames = () =>
+			scriptFileNames().filter(
+				(file) => !file.includes(SFDX_APEX_STUBS) || !resolver.hasApex(file),
+			);
+		handleReload(info.session, () => {
+			resolver.clear();
+			info.project.projectService.reloadProjects();
+		});
+		return info.languageService;
 	}
 
-	function getExternalFiles(project: ts.server.Project) {
-		const rawWorkspace = findSalesforceWorkspaceRoot(
-			typescript,
-			project.getCurrentDirectory(),
-		);
-		if (!rawWorkspace) {
-			return [];
-		}
-		const workspace = typescript.server.toNormalizedPath(rawWorkspace);
-		const definitions = WorkspaceContext.resolve(workspace)?.definitions ?? [];
-		const files: string[] = [];
-		for (const definition of definitions) {
-			loadFile(typescript, project, definition.path, definition.content);
-			files.push(typescript.server.toNormalizedPath(definition.path));
-		}
-		return files;
-	}
+	return { create };
+}
 
-	return {
-		create,
-		getExternalFiles,
-	};
+function replaceable({
+	resolvedModule,
+}: ts.ResolvedModuleWithFailedLookupLocations): boolean {
+	return (
+		!resolvedModule ||
+		resolvedModule.resolvedFileName.includes("/.sfdx/typings/lwc/")
+	);
+}
+
+function extensionOf(typescript: typeof ts, file: string): string {
+	if (file.endsWith(".d.ts")) return typescript.Extension.Dts;
+	return file.endsWith(".ts")
+		? typescript.Extension.Ts
+		: typescript.Extension.Js;
+}
+
+function handleReload(
+	session: ts.server.Session | undefined,
+	reload: () => void,
+) {
+	if (!session || handledSessions.has(session)) return;
+	handledSessions.add(session);
+	try {
+		session.addProtocolHandler(RELOAD_COMMAND, () => {
+			reload();
+			return { response: { success: true }, responseRequired: true };
+		});
+	} catch {
+		// Another plugin instance in this session already registered it.
+	}
 }
 
 export = init;

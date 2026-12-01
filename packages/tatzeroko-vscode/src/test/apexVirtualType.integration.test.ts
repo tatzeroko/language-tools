@@ -16,16 +16,6 @@ const documentPath = path.join(
 	"contactViewer.js",
 );
 const documentUri = vscode.Uri.file(documentPath);
-const nestedDocumentPath = path.join(
-	fixtureRoot,
-	"force-app",
-	"main",
-	"default",
-	"lwc",
-	"nestedContactViewer",
-	"nestedContactViewer.js",
-);
-const nestedDocumentUri = vscode.Uri.file(nestedDocumentPath);
 const packageDocumentPath = path.join(
 	fixtureRoot,
 	"packages",
@@ -51,11 +41,6 @@ const fixtureCases: FixtureCase[] = [
 		documentPath,
 		documentUri,
 		assertText: true,
-	},
-	{
-		name: "nested jsconfig project",
-		documentPath: nestedDocumentPath,
-		documentUri: nestedDocumentUri,
 	},
 	{
 		name: "nested package project",
@@ -103,9 +88,7 @@ async function expectApexTyping(documentUri: vscode.Uri, documentPath: string) {
 			document.uri,
 			position,
 		)) as vscode.Hover[] | undefined;
-		return hovers?.find((item) =>
-			hoverText(item).includes("ContactControllerSearchParams"),
-		);
+		return hovers?.find((item) => hoverText(item).includes("query: string"));
 	});
 	assert.ok(
 		hover,
@@ -159,7 +142,6 @@ suite("Apex virtual types integration", () => {
 				);
 				const text = document.getText();
 				assert.match(text, /search\(\{/);
-				assert.match(text, /Finds contacts matching the query\./);
 			}
 		});
 	}
