@@ -1,0 +1,5 @@
+{
+	"js/ts.experimental.useTsgo": true,
+	"typescript.experimental.useTsgo": true,
+	"telemetry.telemetryLevel": "off"
+}

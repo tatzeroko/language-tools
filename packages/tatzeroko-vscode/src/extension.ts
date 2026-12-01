@@ -7,6 +7,16 @@ import {
 	type ServerOptions,
 	TransportKind,
 } from "vscode-languageclient/node";
+import {
+	correctNativeTypeScript,
+	nativeTypeScript,
+	usesNativeTypeScript,
+} from "./native-typescript";
+
+type ProjectTypings = {
+	readonly root: string;
+	readonly modules: Readonly<Record<string, string>>;
+};
 
 /** The part of VS Code's TypeScript extension API used here. */
 type TypeScriptExtension = {
@@ -59,6 +69,9 @@ export async function activate(context: vscode.ExtensionContext) {
 		},
 	};
 
+	const native = await nativeTypeScript();
+	let latest: ReadonlyArray<ProjectTypings> = [];
+
 	const clientOptions: LanguageClientOptions = {
 		documentSelector: [
 			{ scheme: "file", language: "javascript" },
@@ -72,10 +85,8 @@ export async function activate(context: vscode.ExtensionContext) {
 			crossProjectApex: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<boolean>("experimental.crossProjectApex", false),
-			// TypeScript 7 runs no plugins, so the server navigates from scripts.
-			scriptNavigation: vscode.workspace
-				.getConfiguration("js/ts")
-				.get<boolean>("experimental.useTsgo", false),
+			// Without plugin or middleware, the server adds answers of its own.
+			scriptNavigation: usesNativeTypeScript() && !native,
 		},
 	};
 
@@ -91,7 +102,8 @@ export async function activate(context: vscode.ExtensionContext) {
 	);
 	client.onNotification(
 		"tatzeroko/typings",
-		async (typings: { projects: ReadonlyArray<unknown> }) => {
+		async (typings: { projects: ReadonlyArray<ProjectTypings> }) => {
+			latest = typings.projects;
 			try {
 				const api = (await typescript?.activate())?.getAPI(0);
 				// VS Code repeats this whenever tsserver restarts.
@@ -101,6 +113,12 @@ export async function activate(context: vscode.ExtensionContext) {
 			}
 		},
 	);
+
+	if (native) {
+		context.subscriptions.push(
+			...correctNativeTypeScript(native, client, () => latest),
+		);
+	}
 
 	client.start();
 }

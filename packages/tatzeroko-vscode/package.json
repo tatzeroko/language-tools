@@ -52,7 +52,9 @@
 		"package": "pnpm run check-types && pnpm run lint && node esbuild.mjs --production",
 		"check-types": "tsc --noEmit",
 		"lint": "biome check ./src",
-		"test": "pnpm run test:compile && vscode-test"
+		"test": "pnpm run test:compile && vscode-test --label default",
+		"test:native": "pnpm run test:compile && vscode-test --label native",
+		"test:coexistence": "pnpm run test:compile && vscode-test --label coexistence"
 	},
 	"dependencies": {
 		"@tatzeroko/language-server": "workspace:*",

@@ -192,14 +192,13 @@ describe("cross-language navigation", () => {
 
 describe("generated declarations", () => {
 	it("types wrapper classes, inheritance, enums and objects, with maps", () => {
-		const { ws, text } = workspace();
+		const { ws } = workspace();
 		const typings = generateTypings(
 			{
 				model: ws.model,
 				index: ws.apex,
 				sobjects: ws.sobjects,
 				lwc: ws.lwc,
-				readText: text,
 			},
 			ws.model.projects.find(({ root }) => root === "/w") as never,
 		);

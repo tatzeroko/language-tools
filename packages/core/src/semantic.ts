@@ -1,6 +1,7 @@
 import type { ApexMember } from "./apex/facts";
 import { ApexIndex, type IndexedType } from "./index/apex-index";
 import { type ApexReference, FileResolver } from "./index/infer";
+import { type LwcImport, lwcImports } from "./lwc/facts";
 import { LwcIndex } from "./lwc/lwc-index";
 import { isSObjectFile, SObjectIndex } from "./metadata/sobject-index";
 import { APEX_MODULE, importableMethods } from "./typings/generate";
@@ -67,6 +68,13 @@ export class SemanticWorkspace {
 		yield* this.sobjects.paths();
 	}
 
+	/** Module a script's name refers to, at its import or at a use of its binding. */
+	moduleAt(path: string, text: string, offset: number): string | undefined {
+		const file = normalizePath(path);
+		if (!isLwcFile(file) || file.endsWith(".html")) return undefined;
+		return importAt(lwcImports(text), text, offset)?.module;
+	}
+
 	/** Targets of the name at an offset. Empty rather than a guess. */
 	definitions(path: string, text: string, offset: number): Span[] {
 		const file = normalizePath(path);
@@ -115,8 +123,13 @@ export class SemanticWorkspace {
 	}
 
 	resolver(file: string, text: string): FileResolver {
-		return new FileResolver(this.apex, file, text, (object, field) =>
-			this.sobjects.fieldType(object.type, field, object.file),
+		return new FileResolver(
+			this.apex,
+			file,
+			text,
+			(object, field) =>
+				this.sobjects.fieldType(object.type, field, object.file),
+			(type) => this.sobjects.object(type.type, type.file) !== undefined,
 		);
 	}
 
@@ -137,12 +150,8 @@ export class SemanticWorkspace {
 			at.offset <= offset && offset <= at.offset + length;
 		for (const tag of tags)
 			if (within(tag, tag.length)) return this.module(tag.module, project);
-		for (const item of imports)
-			if (within(item, item.module.length))
-				return this.module(item.module, project);
-		const word = wordAt(text, offset);
-		const local = imports.find((item) => item.local === word);
-		return local ? this.module(local.module, project) : [];
+		const found = importAt(imports, text, offset);
+		return found ? this.module(found.module, project) : [];
 	}
 
 	private module(module: string, project: SalesforceProject): Symbol_[] {
@@ -289,6 +298,22 @@ const isDeclaration = (symbol: Symbol_, file: string, offset: number) => {
 	const span = spanOf(symbol);
 	return span.file === file && span.offset === offset;
 };
+
+/** The import at an offset, or the one whose default binding is named there. */
+function importAt(
+	imports: ReadonlyArray<LwcImport>,
+	text: string,
+	offset: number,
+): LwcImport | undefined {
+	for (const item of imports)
+		if (item.offset <= offset && offset <= item.offset + item.module.length)
+			return item;
+	// `object.load` is a property that merely shares the binding's name.
+	const before = text.slice(Math.max(0, offset - 100), offset);
+	if (/\.\s*[\w$]*$/.test(before)) return undefined;
+	const word = wordAt(text, offset);
+	return imports.find((item) => item.local === word);
+}
 
 function wordAt(text: string, offset: number): string {
 	const before = /[\w$]*$/.exec(text.slice(Math.max(0, offset - 100), offset));

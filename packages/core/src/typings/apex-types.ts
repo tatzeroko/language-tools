@@ -1,4 +1,5 @@
-import type { ApexMember, ApexType } from "../apex/facts";
+import { type ApexMember, type ApexType, isAuraEnabled } from "../apex/facts";
+import type { Position } from "../apex/position";
 import type { ApexIndex, IndexedType } from "../index/apex-index";
 import { elementType } from "../index/infer";
 import {
@@ -24,9 +25,6 @@ const PRIMITIVES: Record<string, string> = {
 	sobject: "_.SObjectRecord",
 };
 
-const isAuraEnabled = (member: ApexMember) =>
-	member.annotations.some(({ name }) => name.toLowerCase() === "auraenabled");
-
 /** Methods LWC can import. */
 export const auraMethods = (type: ApexType): ApexMember[] =>
 	type.kind === "class" && type.outer === undefined
@@ -43,7 +41,7 @@ export type ShapeField = {
 	readonly type: string;
 	readonly optional: boolean;
 	readonly file: string;
-	readonly offset: number;
+	readonly position: Position;
 };
 
 export type Shape = {
@@ -106,14 +104,14 @@ export class ApexTypeMapper {
 		this.objects.set(view.name.toLowerCase(), name);
 		const fields: ShapeField[] = [];
 		for (const field of view.fields.values()) {
-			const { file, offset } = field;
+			const { file, position } = field;
 			// Only queried fields are sent, so every one is optional.
 			fields.push({
 				name: field.name,
 				type: fieldTypeScript(field.type),
 				optional: true,
 				file,
-				offset,
+				position,
 			});
 			if (!field.referenceTo || !field.name.endsWith("__c")) continue;
 			fields.push({
@@ -121,7 +119,7 @@ export class ApexTypeMapper {
 				type: this.map(field.referenceTo, fromFile),
 				optional: true,
 				file,
-				offset,
+				position,
 			});
 		}
 		this.shapes.set(name, { name, base: "SObjectRecord", fields });
@@ -149,17 +147,17 @@ export class ApexTypeMapper {
 			seen.add(level.type);
 			const owner: IndexedType = level;
 			for (const member of owner.type.members) {
+				const { exposed } = member;
 				const serialised =
 					(member.kind === "field" || member.kind === "property") &&
-					!member.modifiers.includes("static") &&
-					isAuraEnabled(member);
-				if (!serialised || fields.has(member.name)) continue;
+					!member.modifiers.includes("static");
+				if (!serialised || !exposed || fields.has(member.name)) continue;
 				fields.set(member.name, {
 					name: member.name,
 					type: this.map(member.type, owner.file),
 					optional: false,
 					file: owner.file,
-					offset: member.offset,
+					position: exposed,
 				});
 			}
 			level = owner.type.superTypes

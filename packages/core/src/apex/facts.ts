@@ -1,4 +1,5 @@
 import { Kind, type Tokens, tokenize } from "./lexer";
+import { positionAt } from "./position";
 import type { SymbolPool } from "./symbol-pool";
 
 export type ApexTypeKind = "class" | "interface" | "enum" | "trigger";
@@ -25,7 +26,20 @@ export type ApexMember = {
 	readonly offset: number;
 	/** Range of the directly preceding block comment, or undefined. */
 	readonly doc?: readonly [number, number];
+	/** Set for `@AuraEnabled` members, which components can reach. */
+	readonly exposed?: {
+		readonly line: number;
+		readonly column: number;
+		/** Text of `doc` when it is a doc comment. */
+		readonly docText?: string;
+	};
 };
+
+export const isAuraEnabled = ({
+	annotations,
+}: {
+	readonly annotations: ReadonlyArray<ApexAnnotation>;
+}) => annotations.some(({ name }) => name.toLowerCase() === "auraenabled");
 
 export type ApexType = {
 	readonly kind: ApexTypeKind;
@@ -89,7 +103,35 @@ export function extractApexFacts(text: string, pool: SymbolPool): ApexFacts {
 	const tokens = tokenize(text);
 	const parser = new Parser(tokens, pool);
 	parser.compilationUnit();
-	return { types: parser.types, symbols: collectSymbols(tokens, pool) };
+	return {
+		types: parser.types.map((type) =>
+			type.members.some(isAuraEnabled)
+				? { ...type, members: expose(type.members, text) }
+				: type,
+		),
+		symbols: collectSymbols(tokens, pool),
+	};
+}
+
+/** Records what declarations need, so they never have to read the file again. */
+function expose(
+	members: ReadonlyArray<ApexMember>,
+	text: string,
+): ReadonlyArray<ApexMember> {
+	return members.map((member) => {
+		if (!isAuraEnabled(member)) return member;
+		const doc = member.doc ? text.slice(...member.doc) : "";
+		return {
+			...member,
+			exposed: {
+				...positionAt(text, member.offset),
+				// Copied, because a slice would keep the whole file in memory.
+				...(doc.startsWith("/**")
+					? { docText: Buffer.from(doc, "utf8").toString("utf8") }
+					: {}),
+			},
+		};
+	});
 }
 
 /** Offsets at which `name` occurs as an identifier (case-insensitive). */

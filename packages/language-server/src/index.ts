@@ -8,6 +8,7 @@ import {
 	type Location,
 	type Position,
 	ProposedFeatures,
+	type TextDocumentPositionParams,
 	TextDocumentSyncKind,
 	TextDocuments,
 	WatchKind,
@@ -145,6 +146,20 @@ export const startServer = () => {
 				.filter((span) => isOurs(file, span)),
 		);
 	});
+
+	// For clients that replace TypeScript 7's own answers in scripts.
+	connection.onRequest(
+		"tatzeroko/script",
+		async ({ textDocument, position }: TextDocumentPositionParams) => {
+			const request = at(textDocument.uri, position);
+			if (!service || !request) return null;
+			const { file, text, offset } = request;
+			return {
+				definitions: await locations(service.definitions(file, text, offset)),
+				signature: service.signature(file, text, offset) ?? null,
+			};
+		},
+	);
 
 	connection.onReferences(async ({ textDocument, position }) => {
 		const request = at(textDocument.uri, position);

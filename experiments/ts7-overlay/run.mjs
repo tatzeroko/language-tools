@@ -23,7 +23,6 @@ const { modules, files: generated } = core.generateTypings(
 		index: ws.apex,
 		sobjects: ws.sobjects,
 		lwc: ws.lwc,
-		readText: (p) => readFileSync(p, "utf8"),
 	},
 	scan.model.projects.find((p) => p.root === root),
 );

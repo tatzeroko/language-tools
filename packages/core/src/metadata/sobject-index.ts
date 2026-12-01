@@ -1,3 +1,4 @@
+import { type Position, positionAt } from "../apex/position";
 import type { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 
@@ -10,6 +11,7 @@ export type SObjectField = {
 	readonly relationshipName?: string;
 	readonly file: string;
 	readonly offset: number;
+	readonly position: Position;
 };
 
 export type SObjectView = {
@@ -61,13 +63,15 @@ export class SObjectIndex {
 			if (!name) return;
 			const referenceTo = tag(xml, "referenceTo");
 			const relationshipName = tag(xml, "relationshipName");
+			const offset = Math.max(0, xml.indexOf(name, xml.indexOf("<fullName>")));
 			field = {
 				name,
 				type: tag(xml, "type") ?? "",
 				...(referenceTo ? { referenceTo } : {}),
 				...(relationshipName ? { relationshipName } : {}),
 				file,
-				offset: Math.max(0, xml.indexOf(name, xml.indexOf("<fullName>"))),
+				offset,
+				position: positionAt(xml, offset),
 			};
 		}
 		this.files.set(file, { object, ...(field ? { field } : {}) });
@@ -146,6 +150,29 @@ export class SObjectIndex {
 		);
 	}
 
+	/** `parent.Children__r`, from the child's lookup. */
+	private childType(
+		object: string,
+		relationship: string,
+		fromFile: string,
+	): string | undefined {
+		if (!/__r$/i.test(relationship)) return undefined;
+		const wanted = relationship.slice(0, -3).toLowerCase();
+		const target = object.toLowerCase();
+		const project = this.model.projectOf(fromFile);
+		const children = new Set<string>();
+		for (const { object: child, field } of this.files.values())
+			if (
+				field?.relationshipName?.toLowerCase() === wanted &&
+				field.referenceTo?.toLowerCase() === target &&
+				this.model.projectOf(field.file) === project
+			)
+				children.add(child);
+		// Two lookups with the same relationship name cannot both be meant.
+		const [only] = children;
+		return children.size === 1 ? `List<${only}>` : undefined;
+	}
+
 	/** Apex type of a field access, for chained resolution. */
 	fieldType(
 		object: string,
@@ -153,7 +180,7 @@ export class SObjectIndex {
 		fromFile: string,
 	): string | undefined {
 		const found = this.field(object, field, fromFile);
-		if (!found) return undefined;
+		if (!found) return this.childType(object, field, fromFile);
 		if (field.toLowerCase().endsWith("__r"))
 			return found.referenceTo ?? "SObject";
 		return APEX_TYPES[found.type.toLowerCase()] ?? "String";

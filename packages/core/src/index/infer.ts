@@ -2,6 +2,8 @@ import type { ApexMember, ApexType } from "../apex/facts";
 import { Kind, type Tokens, tokenize } from "../apex/lexer";
 import type { ApexIndex, IndexedType, TypeResolution } from "./apex-index";
 
+import { isPlatformClass, isSObjectName, platformMember } from "./platform";
+
 const DOT = 46;
 const QUESTION = 63;
 const LPAREN = 40;
@@ -16,6 +18,7 @@ const COMMA = 44;
 const SEMI = 59;
 const EQ = 61;
 const COLON = 58;
+const PLUS = 43;
 
 /** A type as written in `file`, whose names resolve from there. */
 export type TypeUse = { readonly type: string; readonly file: string };
@@ -47,7 +50,8 @@ export type ReferenceResult = {
 	readonly receiver?: TypeUse;
 };
 
-type Value = {
+/** A typed expression. */
+export type Value = {
 	readonly use: TypeUse;
 	/** The expression names a type rather than an instance. */
 	readonly isType: boolean;
@@ -59,7 +63,7 @@ const NOTHING: ReferenceResult = { references: [] };
 
 const ELEMENT_METHODS = new Set(["get", "remove", "next"]);
 const SAME_METHODS = new Set(["clone", "deepclone"]);
-const PLATFORM_RETURNS: Record<string, string> = {
+const COLLECTION_RETURNS: Record<string, string> = {
 	size: "Integer",
 	isempty: "Boolean",
 	contains: "Boolean",
@@ -87,6 +91,18 @@ const NOT_A_TYPE = new Set([
 	"not",
 ]);
 
+const KEYWORDS_BEFORE_PAREN = new Set([
+	"if",
+	"while",
+	"for",
+	"return",
+	"switch",
+	"catch",
+	"throw",
+	"else",
+	"instanceof",
+]);
+
 /** Resolves identifiers of one file. Tokenizes once; create per text version. */
 export class FileResolver {
 	private readonly tokens: Tokens;
@@ -103,6 +119,8 @@ export class FileResolver {
 			object: TypeUse,
 			field: string,
 		) => string | undefined,
+		/** Whether a type is an SObject known from metadata. */
+		private readonly isObject?: (type: TypeUse) => boolean,
 	) {
 		this.tokens = tokenize(text);
 		this.types = index.typesIn(file);
@@ -128,6 +146,65 @@ export class FileResolver {
 	*memberAccesses(): Generator<number> {
 		for (let i = 1; i < this.tokens.count; i++)
 			if (this.kind(i) === Kind.Ident && this.kind(i - 1) === DOT) yield i;
+	}
+
+	offsetOf(token: number): number {
+		return this.tokens.start[token];
+	}
+
+	/**
+	 * Type of the receiver before `.name`, for evaluation. `start` is where the
+	 * receiver begins, or -1 when its shape is not understood.
+	 */
+	receiverOf(name: number): {
+		readonly value: Value | undefined;
+		readonly start: number;
+		readonly end: number;
+	} {
+		const end = this.beforeDot(name);
+		const first = this.expressionStart(end);
+		return {
+			value: this.evaluate(end),
+			start: first < 0 ? -1 : this.tokens.start[first],
+			end: end < 0 ? -1 : this.tokens.end[end],
+		};
+	}
+
+	/** First token of the postfix expression ending at a token. */
+	private expressionStart(end: number): number {
+		let at = end;
+		for (;;) {
+			const k = this.kind(at);
+			if (k === RPAREN || k === RBRACKET || k === RBRACE) {
+				const open = this.pairs[at];
+				if (open < 0) return -1;
+				at = open;
+				const before = this.kind(at - 1);
+				if (before === RPAREN || before === RBRACKET) {
+					at--;
+					continue;
+				}
+				if (before === GT) {
+					let depth = 0;
+					for (at--; at >= 0; at--) {
+						if (this.kind(at) === GT) depth++;
+						else if (this.kind(at) === LT && --depth === 0) break;
+					}
+					at--;
+				} else if (
+					before === Kind.Ident &&
+					!KEYWORDS_BEFORE_PAREN.has(this.word(at - 1))
+				)
+					at--;
+				else return at;
+			} else if (k !== Kind.Ident && k !== Kind.String && k !== Kind.Number)
+				return -1;
+			if (this.kind(at - 1) === DOT) {
+				at = this.beforeDot(at);
+				continue;
+			}
+			return this.word(at - 1) === "new" ? at - 1 : at;
+		}
 	}
 
 	resolveToken(token: number): ReferenceResult {
@@ -241,7 +318,7 @@ export class FileResolver {
 			.resolveMember(via, name)
 			.filter(({ member }) =>
 				argumentCount === undefined
-					? member.kind !== "method"
+					? member.kind !== "method" && member.kind !== "constructor"
 					: member.kind === "method",
 			);
 		if (argumentCount !== undefined && found.length > 1) {
@@ -307,6 +384,14 @@ export class FileResolver {
 			if (receiver) {
 				if (receiver.isType) {
 					if (word === "class") return this.instance("System.Type");
+					const token_ = this.sobjectToken(receiver.use, word);
+					if (token_) return token_;
+					// `Schema.SObjectType.X`, `System.Label` and other qualifiers.
+					if (/^(?:system|schema|database)$/i.test(receiver.use.type)) {
+						const qualified = this.namedType(`${receiver.use.type}.${word}`);
+						const bare = qualified ?? this.namedType(this.raw(token));
+						if (bare?.isType) return bare;
+					}
 					const inner = this.index.resolveType(
 						`${receiver.use.type}.${this.raw(token)}`,
 						receiver.use.file,
@@ -337,7 +422,33 @@ export class FileResolver {
 
 	private namedType(name: string): Value | undefined {
 		const found = this.index.resolveType(name, this.file);
-		return found.length === 1 ? this.typeValue(found[0]) : undefined;
+		if (found.length === 1) return this.typeValue(found[0]);
+		if (found.length > 1) return undefined;
+		const use = { type: name, file: this.file };
+		return isPlatformClass(name) || this.isSObject(use)
+			? { use, isType: true }
+			: undefined;
+	}
+
+	/** `Account.SObjectType`, `Account.Name` (a field token) and the like. */
+	private sobjectToken(use: TypeUse, name: string): Value | undefined {
+		if (!this.isSObject(use)) return undefined;
+		if (name === "sobjecttype") return this.instance("Schema.SObjectType");
+		const isField = this.fieldType?.(use, name) !== undefined;
+		return isField && !name.endsWith("__r")
+			? this.instance("Schema.SObjectField")
+			: undefined;
+	}
+
+	/** `X__mdt.getAll()` and custom setting accessors. */
+	private sobjectStatic(use: TypeUse, name: string): Value | undefined {
+		if (!isSObjectName(use.type)) return undefined;
+		const mdt = /__mdt$/i.test(use.type);
+		if (name === "getall") return this.instance(`Map<String,${use.type}>`);
+		const single = mdt
+			? name === "getinstance"
+			: /^(?:getinstance|getvalues|getorgdefaults)$/.test(name);
+		return single ? this.instance(use.type) : undefined;
 	}
 
 	private typeValue(target: TypeResolution): Value {
@@ -355,7 +466,11 @@ export class FileResolver {
 		const count = this.argumentCount(name);
 		if (this.kind(name - 1) === DOT) {
 			const receiver = this.evaluate(this.beforeDot(name));
-			return receiver && this.memberType(receiver.use, this.raw(name), count);
+			if (!receiver) return undefined;
+			const accessor = receiver.isType
+				? this.sobjectStatic(receiver.use, this.word(name))
+				: undefined;
+			return accessor ?? this.memberType(receiver.use, this.raw(name), count);
 		}
 		for (const type of this.enclosingTypes(this.tokens.start[name])) {
 			const own = { type: qualifiedName(type), file: this.file };
@@ -388,9 +503,41 @@ export class FileResolver {
 			const [only] = types.values();
 			return { use: only, isType: false };
 		}
-		if (types.size > 1 || argumentCount === undefined) return undefined;
-		const type = platformReturn(use.type, name.toLowerCase());
+		if (types.size > 1) return undefined;
+		const type = this.platformType(use, name, argumentCount !== undefined);
 		return type ? { use: { type, file: use.file }, isType: false } : undefined;
+	}
+
+	private platformType(
+		use: TypeUse,
+		name: string,
+		isCall: boolean,
+	): string | undefined {
+		const collection = isCall
+			? collectionReturn(use.type, name.toLowerCase())
+			: undefined;
+		if (collection) return collection;
+		const targets =
+			elementType(use.type) === undefined
+				? this.index.resolveType(use.type, use.file)
+				: [];
+		// A workspace class has only its own members, except an exception's.
+		if (targets.length > 0)
+			return isCall && this.isException(targets)
+				? platformMember("Exception", name, true, false)
+				: undefined;
+		return platformMember(use.type, name, isCall, this.isSObject(use));
+	}
+
+	private isException(targets: ReadonlyArray<IndexedType>): boolean {
+		return (
+			targets.length === 1 &&
+			targets[0].type.superTypes.some((type) => /exception$/i.test(type))
+		);
+	}
+
+	private isSObject(use: TypeUse): boolean {
+		return isSObjectName(use.type) || this.isObject?.(use) === true;
 	}
 
 	/** `new T(...)`, `new T[]{...}` or `new T{...}`; `open` is its bracket. */
@@ -420,11 +567,25 @@ export class FileResolver {
 		// `(Type) expression`: the cast decides, when a full type fills a pair.
 		if (this.kind(open + 1) === LPAREN) {
 			const castEnd = this.pairs[open + 1];
-			if (castEnd > 0 && castEnd < close - 1) {
+			// `(a.b).c()` only looks like a cast: a cast is followed by an operand.
+			const operand = this.kind(castEnd + 1);
+			const castable =
+				operand === Kind.Ident ||
+				operand === Kind.String ||
+				operand === Kind.Number ||
+				operand === LPAREN ||
+				operand === LBRACKET;
+			if (
+				castEnd > 0 &&
+				castEnd < close - 1 &&
+				castable &&
+				this.word(castEnd + 1) !== "instanceof"
+			) {
 				const end = this.typeEnd(open + 2);
 				if (end === castEnd) return this.instance(this.join(open + 2, end - 1));
 			}
 		}
+		if (this.isConcatenation(open, close)) return this.instance("String");
 		// A lone postfix expression; operators at this level have mixed types.
 		for (let i = open + 1; i < close; i++) {
 			const k = this.kind(i);
@@ -437,6 +598,25 @@ export class FileResolver {
 				return undefined;
 		}
 		return this.evaluate(close - 1);
+	}
+
+	/** `('a' + b + c)`: any string operand makes the whole sum a string. */
+	private isConcatenation(open: number, close: number): boolean {
+		let hasString = false;
+		let hasPlus = false;
+		for (let i = open + 1; i < close; i++) {
+			const k = this.kind(i);
+			if (k === LPAREN || k === LBRACKET || k === LBRACE) {
+				if (this.pairs[i] < 0) return false;
+				i = this.pairs[i];
+			} else if (k === PLUS) hasPlus = true;
+			else if (k === Kind.String) {
+				// Not `'a'.length() + 1`, whose operand is a number.
+				if (this.kind(i + 1) !== DOT) hasString = true;
+			} else if (k !== Kind.Ident && k !== Kind.Number && k !== DOT)
+				return false;
+		}
+		return hasString && hasPlus;
 	}
 
 	private soql(open: number, close: number): Value | undefined {
@@ -735,7 +915,7 @@ function mapTypes(type: string): [string, string] | undefined {
 	return undefined;
 }
 
-function platformReturn(type: string, method: string): string | undefined {
+function collectionReturn(type: string, method: string): string | undefined {
 	const element = elementType(type);
 	const map = mapTypes(type);
 	if (element === undefined && !map) return undefined;
@@ -749,7 +929,7 @@ function platformReturn(type: string, method: string): string | undefined {
 		if (ELEMENT_METHODS.has(method) && !/^set</i.test(type)) return element;
 		if (method === "iterator") return `Iterator<${element}>`;
 	}
-	return PLATFORM_RETURNS[method];
+	return COLLECTION_RETURNS[method];
 }
 
 function matchBrackets({ count, kind }: Tokens): Int32Array {

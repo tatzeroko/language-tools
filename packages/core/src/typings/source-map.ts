@@ -1,3 +1,5 @@
+import type { Position } from "../apex/position";
+
 const BASE64 =
 	"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -10,20 +12,6 @@ function vlq(value: number): string {
 		out += BASE64[rest > 0 ? digit | 32 : digit];
 	} while (rest > 0);
 	return out;
-}
-
-export type Position = { readonly line: number; readonly column: number };
-
-export function positionAt(text: string, offset: number): Position {
-	let line = 0;
-	let lineStart = 0;
-	for (;;) {
-		const next = text.indexOf("\n", lineStart);
-		if (next < 0 || next >= offset) break;
-		lineStart = next + 1;
-		line++;
-	}
-	return { line, column: offset - lineStart };
 }
 
 export type Mapping = {

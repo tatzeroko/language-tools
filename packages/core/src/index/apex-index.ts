@@ -257,6 +257,12 @@ function contains(sorted: Uint32Array, value: number): boolean {
 /** Declaration shape without offsets, so body edits compare equal. */
 function signature(facts: ApexFacts): string {
 	return JSON.stringify(facts.types, (key, value) =>
-		key === "offset" || key === "end" || key === "doc" ? undefined : value,
+		key === "offset" ||
+		key === "end" ||
+		key === "doc" ||
+		key === "line" ||
+		key === "column"
+			? undefined
+			: value,
 	);
 }

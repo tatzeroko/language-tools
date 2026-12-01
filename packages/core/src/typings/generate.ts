@@ -1,12 +1,13 @@
 import * as path from "node:path";
 import { renderApexDocBlock } from "../apex/apex-doc";
 import type { ApexMember } from "../apex/facts";
+import type { Position } from "../apex/position";
 import type { ApexIndex, IndexedType } from "../index/apex-index";
 import type { LwcIndex } from "../lwc/lwc-index";
 import type { SObjectIndex } from "../metadata/sobject-index";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { ApexTypeMapper, auraMethods } from "./apex-types";
-import { type Mapping, positionAt, sourceMap } from "./source-map";
+import { type Mapping, sourceMap } from "./source-map";
 
 /** Declarations of one project. Nothing here is written to disk. */
 export type ProjectTypings = {
@@ -22,8 +23,6 @@ export type TypingInput = {
 	readonly index: ApexIndex;
 	readonly sobjects: SObjectIndex;
 	readonly lwc: LwcIndex;
-	/** Current text of an indexed file. */
-	readonly readText: (file: string) => string;
 };
 
 /** Marks virtual paths. Must match the TypeScript plugin. */
@@ -84,10 +83,10 @@ export function generateTypings(
 	for (const method of importableMethods(input.index, project)) {
 		const file = `${out}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;
-		renderMethod(input, file, method, mapper, files);
+		renderMethod(file, method, mapper, files);
 	}
 	if (Object.keys(modules).length > 0)
-		renderShapes(input, `${out}shapes.d.ts`, mapper, files);
+		renderShapes(`${out}shapes.d.ts`, mapper, files);
 	for (const [module, file] of input.lwc.components(project))
 		modules[module] = file;
 	return { root: project.root, modules, files };
@@ -97,12 +96,8 @@ export function generateTypings(
 class Writer {
 	private readonly lines: string[] = [];
 	private readonly mappings: Mapping[] = [];
-	private readonly texts = new Map<string, string>();
 
-	constructor(
-		private readonly file: string,
-		private readonly readText: (file: string) => string,
-	) {}
+	constructor(private readonly file: string) {}
 
 	line(text: string) {
 		this.lines.push(...text.split("\n"));
@@ -112,17 +107,12 @@ class Writer {
 		before: string,
 		name: string,
 		after: string,
-		source: { readonly file: string; readonly offset: number },
+		source: { readonly file: string; readonly position: Position },
 	) {
-		let text = this.texts.get(source.file);
-		if (text === undefined) {
-			text = this.readText(source.file);
-			this.texts.set(source.file, text);
-		}
 		this.mappings.push({
 			generated: { line: this.lines.length, column: before.length },
 			source: path.posix.relative(path.posix.dirname(this.file), source.file),
-			original: positionAt(text, source.offset),
+			original: source.position,
 			length: name.length,
 		});
 		this.lines.push(before + name + after);
@@ -137,37 +127,35 @@ class Writer {
 }
 
 function renderMethod(
-	{ readText }: TypingInput,
 	path_: string,
 	{ indexed: { file }, method }: Method,
 	mapper: ApexTypeMapper,
 	files: Record<string, string>,
 ) {
-	const writer = new Writer(path_, readText);
+	const writer = new Writer(path_);
 	const params = method.params
 		.map((param) => `${param.name}: ${mapper.map(param.type, file)}`)
 		.join("; ");
 	const result = mapper.map(method.type, file);
 	writer.line('import type * as _ from "../shapes";');
-	const comment = method.doc ? readText(file).slice(...method.doc) : "";
-	if (comment.startsWith("/**"))
-		writer.line(renderApexDocBlock(comment).trimEnd());
+	const { exposed } = method;
+	if (exposed?.docText)
+		writer.line(renderApexDocBlock(exposed.docText).trimEnd());
 	writer.mapped(
 		"export default function ",
 		method.name,
 		`(${params ? `params: { ${params} }` : ""}): Promise<${result}>;`,
-		{ file, offset: method.offset },
+		{ file, position: exposed ?? { line: 0, column: 0 } },
 	);
 	writer.finish(files);
 }
 
 function renderShapes(
-	{ readText }: TypingInput,
 	path_: string,
 	mapper: ApexTypeMapper,
 	files: Record<string, string>,
 ) {
-	const writer = new Writer(path_, readText);
+	const writer = new Writer(path_);
 	writer.line('import type * as _ from "./shapes";');
 	writer.line(
 		"export interface SObjectRecord { Id?: string; [field: string]: unknown }",

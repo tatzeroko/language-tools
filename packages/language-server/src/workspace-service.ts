@@ -1,4 +1,3 @@
-import { readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
 import {
 	generateTypings,
@@ -28,6 +27,7 @@ export class WorkspaceService {
 	/** Unsaved editor text, which outranks the file on disk. */
 	private readonly open = new Map<string, string>();
 	private published = "";
+	private typings: ReadonlyArray<ProjectTypings> = [];
 	private timer?: ReturnType<typeof setTimeout>;
 	private queue: Promise<void> = Promise.resolve();
 	private disposed = false;
@@ -89,6 +89,19 @@ export class WorkspaceService {
 
 	definitions(file: string, text: string, offset: number): Span[] {
 		return this.workspace.definitions(file, text, offset);
+	}
+
+	/** Declaration of the Apex method a script's name refers to. */
+	signature(file: string, text: string, offset: number): string | undefined {
+		const module = this.workspace.moduleAt(file, text, offset);
+		const root = this.workspace.model.projectOf(file)?.root;
+		const typings = this.typings.find((project) => project.root === root);
+		if (!module || !typings) return undefined;
+		return typings.files[typings.modules[module]]
+			?.split("\n")
+			.find((line) => line.startsWith("export default "))
+			?.replace("export default ", "")
+			.replace(/\b_\./g, "");
 	}
 
 	references(file: string, text: string, offset: number): Promise<Span[]> {
@@ -174,19 +187,13 @@ export class WorkspaceService {
 	private publish() {
 		if (this.disposed) return;
 		const { model, apex: index, lwc, sobjects } = this.workspace;
-		const readText = (file: string) => {
-			try {
-				return this.open.get(file) ?? readFileSync(file, "utf8");
-			} catch {
-				return "";
-			}
-		};
 		const projects = model.projects.map((project) =>
-			generateTypings({ model, index, lwc, sobjects, readText }, project),
+			generateTypings({ model, index, lwc, sobjects }, project),
 		);
 		const state = JSON.stringify(projects);
 		if (state === this.published) return;
 		this.published = state;
+		this.typings = projects;
 		this.options.onTypings(projects);
 	}
 }
