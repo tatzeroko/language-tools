@@ -8,6 +8,9 @@ import {
 	type SObjectView,
 } from "../metadata/sobject-index";
 
+/** Names the shapes file declares itself. */
+const RESERVED = new Set(["SObjectRecord", "ApexWire"]);
+
 const PRIMITIVES: Record<string, string> = {
 	string: "string",
 	id: "string",
@@ -99,7 +102,7 @@ export class ApexTypeMapper {
 
 	private reserve(base: string): string {
 		let name = base;
-		for (let n = 2; this.shapes.has(name) || name === "SObjectRecord"; n++)
+		for (let n = 2; this.shapes.has(name) || RESERVED.has(name); n++)
 			name = `${base}_${n}`;
 		// Reserved before its members are mapped, because shapes may be recursive.
 		this.shapes.set(name, undefined);

@@ -97,11 +97,12 @@ export class WorkspaceService {
 		const root = this.workspace.model.projectOf(file)?.root;
 		const typings = this.typings.find((project) => project.root === root);
 		if (!module || !typings) return undefined;
-		return typings.files[typings.modules[module]]
-			?.split("\n")
-			.find((line) => line.startsWith("export default "))
-			?.replace("export default ", "")
-			.replace(/\b_\./g, "");
+		const declaration = /^declare const (\w+): \{ (.*); new \(/m.exec(
+			typings.files[typings.modules[module]] ?? "",
+		);
+		return declaration
+			? `${declaration[1]}${declaration[2]}`.replace(/\b_\./g, "")
+			: undefined;
 	}
 
 	references(file: string, text: string, offset: number): Promise<Span[]> {

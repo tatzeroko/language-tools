@@ -57,7 +57,7 @@ describe("WorkspaceService", () => {
 
 	it("publishes documented, typed declarations", () => {
 		const text = declaration("@salesforce/apex/Ctl.search");
-		expect(text).toContain("search(params: { query?: string | null })");
+		expect(text).toContain("search: { (params: { query?: string | null })");
 		expect(text).toContain("Promise<_.SObjectRecord[]>");
 		expect(text).toContain("@param params.query - The search term.");
 		expect(project()?.modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
@@ -94,7 +94,9 @@ describe("WorkspaceService", () => {
 		const file = "app/classes/New.cls";
 		write(file, "class New { @AuraEnabled public static void go() {} }");
 		await changed(file);
-		expect(declaration("@salesforce/apex/New.go")).toContain("go()");
+		expect(declaration("@salesforce/apex/New.go")).toContain(
+			"go: { (params?: {}): Promise<void>",
+		);
 		fs.rmSync(at(file));
 		await changed(file);
 		expect(project()?.modules).not.toHaveProperty("@salesforce/apex/New.go");

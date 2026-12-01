@@ -20,6 +20,7 @@ type Project = {
  */
 export class VirtualFiles {
 	private files = new Map<string, string>();
+	private folders = new Set<string>();
 	/** Deepest roots first. */
 	private projects: Project[] = [];
 	private readonly watchers = new Map<string, Set<ts.FileWatcherCallback>>();
@@ -31,12 +32,18 @@ export class VirtualFiles {
 		if (this.patched.has(host)) return;
 		this.patched.add(host);
 		const fileExists = host.fileExists.bind(host);
+		const directoryExists = host.directoryExists.bind(host);
 		const readFile = host.readFile.bind(host);
 		const watchFile = host.watchFile.bind(host);
 		const getFileSize = host.getFileSize?.bind(host);
 		const getModifiedTime = host.getModifiedTime?.bind(host);
 		host.fileExists = (path) =>
 			isVirtual(path) ? this.files.has(path) : fileExists(path);
+		// TypeScript does not look for files in a folder that does not exist.
+		host.directoryExists = (path) =>
+			isVirtual(`${path}/`)
+				? this.folders.has(path.replace(/\/$/, ""))
+				: directoryExists(path);
 		host.readFile = (path, encoding) =>
 			isVirtual(path) ? this.files.get(path) : readFile(path, encoding);
 		host.watchFile = (path, callback, ...rest) =>
@@ -71,6 +78,9 @@ export class VirtualFiles {
 			}))
 			.sort((a, b) => b.root.length - a.root.length);
 		this.files = files;
+		this.folders = new Set(
+			[...files.keys()].flatMap((path) => virtualFolders(path)),
+		);
 		this.modifiedAt = new Date();
 		return { changed, modulesChanged: modules !== moduleState(this.projects) };
 	}
@@ -107,6 +117,19 @@ export class VirtualFiles {
 			},
 		};
 	}
+}
+
+/** Every virtual folder above a file, the outermost being VIRTUAL_FOLDER. */
+function virtualFolders(path: string): string[] {
+	const out: string[] = [];
+	const top = path.indexOf(VIRTUAL_FOLDER) + VIRTUAL_FOLDER.length - 1;
+	for (
+		let i = path.lastIndexOf("/");
+		i >= top;
+		i = path.lastIndexOf("/", i - 1)
+	)
+		out.push(path.slice(0, i));
+	return out;
 }
 
 const isVirtual = (path: string) => path.includes(VIRTUAL_FOLDER);

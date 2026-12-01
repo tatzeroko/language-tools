@@ -92,6 +92,13 @@ export function generateTypings(
 	return { root: project.root, modules, files };
 }
 
+/** Valid Apex method names that cannot name a JavaScript constant. */
+const RESERVED = new Set(
+	"arguments await case const debugger default delete enum eval export function import in let package typeof var void with yield".split(
+		" ",
+	),
+);
+
 /** Collects text and the positions of mapped names within it. */
 class Writer {
 	private readonly lines: string[] = [];
@@ -133,22 +140,30 @@ function renderMethod(
 	files: Record<string, string>,
 ) {
 	const writer = new Writer(path_);
-	const params = method.params
-		.map(
-			(param) => `${param.name}?: ${mapper.parameter(param.type, file)} | null`,
-		)
-		.join("; ");
-	const result = mapper.map(method.type, file);
+	const types = method.params.map(
+		(param) => [param.name, mapper.parameter(param.type, file)] as const,
+	);
+	const list = (render: (type: string) => string) =>
+		types.map(([name, type]) => `${name}?: ${render(type)}`).join("; ");
+	const call = list((type) => `${type} | null`);
+	// A reactive "$property" is a string whatever it refers to, and legacy
+	// decorators cannot tell which property that is.
+	const wire = list((type) =>
+		type === "string" ? "string | null" : `${type} | string | null`,
+	);
 	writer.line('import type * as _ from "../shapes";');
 	const { exposed } = method;
 	if (exposed?.docText)
 		writer.line(renderApexDocBlock(exposed.docText).trimEnd());
+	const name = RESERVED.has(method.name) ? `${method.name}_` : method.name;
+	// Callable, and constructable because that is what `@wire` accepts.
 	writer.mapped(
-		"export default function ",
-		method.name,
-		`(${params ? `params: { ${params} }` : ""}): Promise<${result}>;`,
+		"declare const ",
+		name,
+		`: { (${call ? `params: { ${call} }` : "params?: {}"}): Promise<${mapper.map(method.type, file)}>; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wire} }> };`,
 		{ file, position: exposed ?? { line: 0, column: 0 } },
 	);
+	writer.line(`export default ${name};`);
 	writer.finish(files);
 }
 
@@ -159,6 +174,9 @@ function renderShapes(
 ) {
 	const writer = new Writer(path_);
 	writer.line('import type * as _ from "./shapes";');
+	writer.line(
+		"export interface ApexWire<Config> { update(config: Config, context?: any): void; connect(): void; disconnect(): void }",
+	);
 	writer.line("export interface SObjectRecord { [field: string]: any }");
 	for (const shape of mapper.allShapes()) {
 		const base = shape.base ? ` extends _.${shape.base}` : "";

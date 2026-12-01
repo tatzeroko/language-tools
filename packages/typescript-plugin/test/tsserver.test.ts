@@ -179,6 +179,37 @@ describe("plugin in tsserver", () => {
 		expect(await errors(other)).toEqual([]);
 	}, 30000);
 
+	it("resolves shared shapes next to the declarations", async () => {
+		const w = at("w").replace(/\\/g, "/");
+		const folder = `${w}/.tatzeroko-virtual`;
+		const file = write(
+			"w/app/lwc/main/main.js",
+			'import find from "@salesforce/apex/Ctl.find";\nfind().then((r) => { r.name; r.gone; });\n',
+		);
+		server.send("open", { file });
+		await server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: {
+				projects: [
+					{
+						root: w,
+						modules: {
+							"@salesforce/apex/Ctl.find": `${folder}/apex/Ctl.find.d.ts`,
+						},
+						files: {
+							[`${folder}/apex/Ctl.find.d.ts`]:
+								'import type * as _ from "../shapes";\ndeclare const find: { (): Promise<_.Row> };\nexport default find;\n',
+							[`${folder}/shapes.d.ts`]:
+								"export interface Row { name: string }\n",
+						},
+					},
+				],
+			},
+		});
+		// `any` would report nothing for `gone`.
+		expect(await errors(file)).toEqual([2339]);
+	}, 30000);
+
 	it("uses a configuration sent before any project exists", async () => {
 		await push("string");
 		expect(await errors(open())).toEqual([2322]);
