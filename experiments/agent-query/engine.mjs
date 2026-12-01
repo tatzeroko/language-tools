@@ -69,7 +69,17 @@ class Engine {
 	}
 
 	/** Declarations of `Type`, `Type.member`, `Outer.Inner.member`, `Object__c.Field__c` or `c/component`. */
-	find(query) {
+	find(full) {
+		// `Type.method(String, Integer)` picks one overload.
+		const [, query, types] = /^([^(]*)(?:\((.*)\))?$/.exec(full.trim()) ?? [
+			"",
+			full,
+		];
+		const spell = (t) => t.replace(/\s+/g, "").toLowerCase();
+		const picked = types === undefined ? undefined : spell(types);
+		const fits = (m) =>
+			picked === undefined ||
+			spell(m.params.map((p) => p.type).join(",")) === picked;
 		const out = [];
 		const wanted = query.toLowerCase();
 		if (wanted.includes("/")) {
@@ -100,7 +110,7 @@ class Engine {
 						});
 					if (wanted.startsWith(`${n.toLowerCase()}.`))
 						for (const m of type.members)
-							if (`${n}.${m.name}`.toLowerCase() === wanted)
+							if (`${n}.${m.name}`.toLowerCase() === wanted && fits(m))
 								out.push({
 									kind: m.kind,
 									name: `${n}.${m.name}`,
@@ -174,6 +184,7 @@ class Engine {
 				kind: d.kind,
 				name: d.name,
 				...(d.type.superTypes.length ? { extends: d.type.superTypes } : {}),
+				...this.subtypes(d),
 				members: d.type.members.map((m) =>
 					m.kind === "method"
 						? `${m.name}(${m.params.map((p) => p.type).join(", ")}): ${m.type}`
@@ -205,6 +216,20 @@ class Engine {
 					.sort(),
 			};
 		return { kind: d.kind, name: d.name, ...at, ...owner };
+	}
+
+	/** All descendants, at any depth. */
+	subtypes(d) {
+		const owner = this.ws.apex
+			.typesIn(d.file)
+			.find(({ type }) => type === d.type);
+		const names = owner
+			? this.ws.apex
+					.descendants(owner)
+					.map(({ type }) => core.qualifiedName(type))
+					.sort()
+			: [];
+		return names.length ? { subtypes: { total: names.length, names } } : {};
 	}
 
 	async uses(d) {
