@@ -2,6 +2,7 @@ import * as fs from "node:fs/promises";
 import {
 	generateTypings,
 	isInside,
+	isNamedByPath,
 	isRelevantPath,
 	normalizePath,
 	type ProjectTypings,
@@ -163,15 +164,30 @@ export class WorkspaceService {
 		const workspace = new SemanticWorkspace();
 		workspace.setModel(scan.model);
 		const files = [...scan.apexFiles, ...scan.lwcFiles, ...scan.sobjectFiles];
-		for (let i = 0; i < files.length; i += READ_CONCURRENCY) {
-			const batch = files.slice(i, i + READ_CONCURRENCY);
-			const texts = await Promise.all(batch.map((file) => this.readText(file)));
-			for (const [k, text] of texts.entries())
-				if (text !== undefined) workspace.update(batch[k], text);
-		}
+		await this.load(workspace, files);
 		for (const [file, text] of this.open) workspace.update(file, text);
 		this.workspace = workspace;
 		this.publish();
+		// Declarations do not depend on these, so they must not wait for them.
+		const known = new Set(files);
+		await this.load(
+			workspace,
+			scan.linkFiles.filter((file) => !known.has(file)),
+		);
+	}
+
+	private async load(
+		workspace: SemanticWorkspace,
+		files: ReadonlyArray<string>,
+	) {
+		for (let i = 0; i < files.length; i += READ_CONCURRENCY) {
+			const batch = files.slice(i, i + READ_CONCURRENCY);
+			const texts = await Promise.all(
+				batch.map((file) => (isNamedByPath(file) ? "" : this.readText(file))),
+			);
+			for (const [k, text] of texts.entries())
+				if (text !== undefined) workspace.update(batch[k], text);
+		}
 	}
 
 	private hasProjectBelow(folder: string): boolean {

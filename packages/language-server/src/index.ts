@@ -31,9 +31,11 @@ const WATCHED = [
 	"**/*.{cls,trigger}",
 	"**/sfdx-project.json",
 	"**/lwc/*/*.{js,ts,html}",
+	"**/lwc/*/__tests__/**/*.{js,ts}",
+	"**/aura/*/*.{cmp,app,js}",
+	"**/*.{page,component,layout,flow,flexipage,permissionset,profile,quickAction}",
+	"**/*-meta.xml",
 	"**/.sfdx/tools/sobjects/*/*.cls",
-	"**/objects/*/*.object-meta.xml",
-	"**/objects/*/fields/*.field-meta.xml",
 ];
 
 /** Starts the Tatzeroko language server. */

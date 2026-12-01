@@ -4,6 +4,8 @@ export * from "./index/apex-index";
 export * from "./index/infer";
 export * from "./lwc/facts";
 export * from "./lwc/lwc-index";
+export * from "./metadata/link-index";
+export * from "./metadata/links";
 export * from "./metadata/sobject-index";
 export * from "./semantic";
 export * from "./typings/generate";

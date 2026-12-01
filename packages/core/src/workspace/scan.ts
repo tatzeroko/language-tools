@@ -1,5 +1,6 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
+import { metadataKind } from "../metadata/links";
 import { isDescribeFile, isSObjectFile } from "../metadata/sobject-index";
 import { parseProject, type SalesforceProject, WorkspaceModel } from "./model";
 import { normalizePath } from "./paths";
@@ -17,6 +18,8 @@ export type WorkspaceScan = {
 	readonly apexFiles: ReadonlyArray<string>;
 	readonly lwcFiles: ReadonlyArray<string>;
 	readonly sobjectFiles: ReadonlyArray<string>;
+	/** Other files that name code: flows, layouts, markup, Jest tests. */
+	readonly linkFiles: ReadonlyArray<string>;
 };
 
 export const isApexFile = (file: string) => /\.(cls|trigger)$/i.test(file);
@@ -25,6 +28,9 @@ export const isApexFile = (file: string) => /\.(cls|trigger)$/i.test(file);
 export const isSkippedDirectory = (name: string) =>
 	name.startsWith(".") || SKIPPED.has(name);
 
+/** Jest tests of components, which are not components themselves. */
+const isJestFolder = (path: string) => /\/lwc\/[^/]+\/__tests__$/.test(path);
+
 /** True when a change to `file` can affect the index. Used to filter watchers. */
 export function isRelevantPath(root: string, file: string): boolean {
 	const path = normalizePath(file);
@@ -32,12 +38,14 @@ export function isRelevantPath(root: string, file: string): boolean {
 	const relative = path.slice(normalizePath(root).length + 1);
 	const parts = relative.split("/");
 	const name = parts.pop() ?? "";
-	if (parts.some(isSkippedDirectory)) return false;
+	if (parts.some(isSkippedDirectory) && metadataKind(path) !== "jest")
+		return false;
 	return (
 		name === "sfdx-project.json" ||
 		isApexFile(name) ||
 		isLwcFile(path) ||
-		isSObjectFile(path)
+		isSObjectFile(path) ||
+		metadataKind(path) !== undefined
 	);
 }
 
@@ -53,6 +61,7 @@ export async function scanWorkspace(
 	const apexFiles: string[] = [];
 	const lwcFiles: string[] = [];
 	const sobjectFiles: string[] = [];
+	const linkFiles: string[] = [];
 	const manifests: string[] = [];
 	const seen = new Set<string>();
 	let pending = roots.map(normalizePath);
@@ -68,9 +77,13 @@ export async function scanWorkspace(
 		for (const entry of entries) {
 			const path = `${directory}/${entry.name}`;
 			if (entry.isDirectory()) {
-				if (!isSkippedDirectory(entry.name)) children.push(path);
-			} else if (!entry.isFile()) continue;
-			else if (entry.name === "sfdx-project.json") manifests.push(path);
+				if (!isSkippedDirectory(entry.name) || isJestFolder(path))
+					children.push(path);
+				continue;
+			}
+			if (!entry.isFile()) continue;
+			if (metadataKind(path) !== undefined) linkFiles.push(path);
+			if (entry.name === "sfdx-project.json") manifests.push(path);
 			else if (isApexFile(entry.name)) apexFiles.push(path);
 			else if (isLwcFile(path)) lwcFiles.push(path);
 			else if (isSObjectFile(path)) sobjectFiles.push(path);
@@ -107,5 +120,6 @@ export async function scanWorkspace(
 		apexFiles: apexFiles.sort(),
 		lwcFiles: lwcFiles.sort(),
 		sobjectFiles: sobjectFiles.sort(),
+		linkFiles: linkFiles.sort(),
 	};
 }

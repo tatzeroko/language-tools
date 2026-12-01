@@ -3,6 +3,8 @@ import { ApexIndex, type IndexedType } from "./index/apex-index";
 import { type ApexReference, FileResolver } from "./index/infer";
 import { type LwcImport, lwcImports } from "./lwc/facts";
 import { LwcIndex } from "./lwc/lwc-index";
+import { LinkIndex } from "./metadata/link-index";
+import { metadataKind } from "./metadata/links";
 import {
 	isDescribeFile,
 	isSObjectFile,
@@ -41,6 +43,14 @@ export type ReferenceReport = {
 	readonly complete: boolean;
 };
 
+/** Stands in where a file has no project, and so no components. */
+const NO_PROJECT: SalesforceProject = {
+	root: "",
+	namespace: "",
+	units: [],
+	problems: [],
+};
+
 const SCHEMA_MODULE = "@salesforce/schema/";
 
 type Symbol_ =
@@ -59,6 +69,7 @@ export class SemanticWorkspace {
 	readonly apex = new ApexIndex(this.model);
 	readonly lwc = new LwcIndex(this.model);
 	readonly sobjects = new SObjectIndex(this.model);
+	readonly links = new LinkIndex();
 
 	setModel(model: WorkspaceModel) {
 		this.model = model;
@@ -70,6 +81,7 @@ export class SemanticWorkspace {
 	/** Returns true when generated declarations may have changed. */
 	update(path: string, text: string): boolean {
 		const file = normalizePath(path);
+		if (metadataKind(file) !== undefined) this.links.update(file, text);
 		if (isDescribeFile(file)) {
 			this.sobjects.update(file, text);
 			return true;
@@ -90,12 +102,14 @@ export class SemanticWorkspace {
 		this.apex.remove(path);
 		this.sobjects.remove(path);
 		this.lwc.remove(path);
+		this.links.remove(path);
 	}
 
 	*paths(): Generator<string> {
 		yield* this.apex.paths();
 		yield* this.lwc.paths();
 		yield* this.sobjects.paths();
+		yield* this.links.paths();
 	}
 
 	/** Module a script's name refers to, at its import or at a use of its binding. */
@@ -137,6 +151,7 @@ export class SemanticWorkspace {
 			certain: true,
 			relation: "direct",
 		}));
+		references.push(...this.linkUses(symbols));
 		const undecided: Span[] = [];
 		if (symbol.kind === "component")
 			return { references, undecided, complete: true };
@@ -207,8 +222,107 @@ export class SemanticWorkspace {
 	}
 
 	/** Imports and template tags of the component whose main script this is. */
-	componentUses(path: string): Span[] {
-		return this.lwcUses([{ kind: "component", file: normalizePath(path) }]);
+	componentUses(path: string): Reference[] {
+		const symbol: Symbol_ = { kind: "component", file: normalizePath(path) };
+		return [
+			...this.lwcUses([symbol]).map((span) => ({
+				...span,
+				certain: true,
+				relation: "direct" as const,
+			})),
+			...this.linkUses([symbol]),
+		];
+	}
+
+	/** Uses in metadata, markup and tests. */
+	private linkUses(symbols: ReadonlyArray<Symbol_>): Reference[] {
+		const out = new Map<string, Reference>();
+		const add = (
+			target: string,
+			owner: SalesforceProject | undefined,
+			certain = true,
+			accepts: (file: string) => boolean = () => true,
+		) => {
+			for (const use of this.links.usesOf(target)) {
+				const project = this.model.projectOf(use.file);
+				// Names without a prefix belong to the namespace they are written in.
+				if (project?.namespace !== owner?.namespace || !accepts(use.file))
+					continue;
+				const key = `${use.file}\0${use.offset}`;
+				const known = out.get(key);
+				if (known?.certain) continue;
+				out.set(key, {
+					file: use.file,
+					offset: use.offset,
+					length: use.length,
+					certain: certain && use.certain,
+					relation: "direct",
+				});
+			}
+		};
+		for (const symbol of symbols) {
+			const file = spanOf(symbol).file;
+			const project = this.model.projectOf(file);
+			const prefixes = project?.namespace
+				? ["", `${project.namespace}__`]
+				: [""];
+			if (symbol.kind === "component") {
+				const name = /\/lwc\/([^/]+)\//.exec(file)?.[1];
+				if (name)
+					for (const module of [`c/${name}`, `${project?.namespace}/${name}`])
+						add(
+							`component:${module}`,
+							project,
+							true,
+							(use) =>
+								this.lwc
+									.components(
+										this.model.projectOf(use) ?? project ?? NO_PROJECT,
+									)
+									.get(module.replace(/^[^/]+/, "c")) === file,
+						);
+			} else if (symbol.kind === "type") {
+				if (symbol.owner.type.outer === undefined)
+					for (const prefix of prefixes)
+						add(`class:${prefix}${symbol.owner.type.name}`, project);
+			} else if (symbol.kind === "member") {
+				const { owner, member } = symbol;
+				if (member.kind !== "method" || owner.type.outer !== undefined)
+					continue;
+				add(`method:${owner.type.name}.${member.name}`, project);
+				const annotated = (pattern: RegExp) =>
+					member.annotations.some(({ name }) => pattern.test(name));
+				// A flow names the class, and a class has one invocable method.
+				if (annotated(/^invocablemethod$/i))
+					add(`class:${owner.type.name}`, project, true, (use) =>
+						/\.flow(?:-meta\.xml)?$/.test(use),
+					);
+				if (annotated(/^auraenabled$/i))
+					add(`method:*.${member.name}`, project, false, (use) =>
+						this.auraController(use, owner.type.name),
+					);
+			} else {
+				const object =
+					/\/objects\/([^/]+)\//.exec(file)?.[1] ??
+					/([^/]+)\.cls$/.exec(file)?.[1];
+				for (const prefix of prefixes)
+					for (const objectPrefix of prefixes)
+						add(
+							`field:${objectPrefix}${object}.${prefix}${symbol.name}`,
+							project,
+						);
+				add(`field:*.${symbol.name}`, project, false);
+			}
+		}
+		return [...out.values()];
+	}
+
+	/** Whether an Aura script belongs to a bundle with this Apex controller. */
+	private auraController(script: string, className: string): boolean {
+		const bundle = script.replace(/\/[^/]+$/, "/");
+		return this.links
+			.usesOf(`class:${className}`)
+			.some((use) => use.file.startsWith(bundle));
 	}
 
 	resolver(file: string, text: string): FileResolver {
