@@ -20,6 +20,10 @@ A CI check fails if the server adds anything to a project.
 | `node_modules` in a parent folder | partly | Rejected: changes resolution for unrelated projects |
 
 Lessons the tests now hold:
+- TypeScript skips folders that do not exist, so the host must report virtual folders too. Without that, shared
+  shapes were silently `any`, while hover still named them.
+- `@wire` needs something constructable, so declarations are callable constants. A call then has two definitions,
+  which the plugin merges. Wire values also accept strings, because legacy decorators cannot check `"$property"`.
 - tsserver creates the plugin once per project but shares its host, so the store is per process.
 - tsserver records a new configuration *after* notifying plugins. A project reloaded meanwhile is
   given the old one, so a plugin may only use it to seed an empty store.
@@ -52,6 +56,11 @@ sent. 0.2.0 took 2.0 s and 433 MB for untyped results.
 
 The whole state is sent on every change that moves an offset. On NPSP that is 332 KB, 0.2 ms to write and
 0.3 ms to parse, so deltas, which can go stale when tsserver restarts, are not worth it. Generation takes 5 ms.
-Clients other than VS Code must forward `tatzeroko/typings` themselves. Standard fields
-without local metadata are `any`. **Open defect:** with the real `lwc` types (9.6.1) and type checking on, TypeScript
-rejects every `@wire(apexMethod)`, because a function is not a `WireAdapterConstructor` (TS2345).
+Clients other than VS Code must forward `tatzeroko/typings` themselves. Standard fields are typed from
+`.sfdx/tools/sobjects` when the Salesforce extension wrote it, and are `any` otherwise.
+
+## With the official Salesforce extensions
+
+Tested in VS Code 1.148 with the core, Apex and LWC extensions 68.12.0 and their Apex server answering: one definition
+per request, no repeated references, and component uses added to Apex references. Not tested: an authorised org,
+their refreshed object definitions, and the separate TypeScript Apex extension.

@@ -49,6 +49,24 @@ Both differences are the checker's: the source declares `Map<String, Contact>`. 
 47 differences, so the harness can fail. Not covered: unanswered probes, class names used as receivers, and
 constructs the checker itself misunderstands. Its `definition` request guesses by name and is no oracle.
 
-References, by renaming 231 fflib and 250 apex-recipes declarations: no use the checker reported was missed.
-383 methods we reported are places where the checker stays silent even for a wrong name, and 40 more are
-unconfirmed; those inspected were real uses. Overridable members were excluded, so rename stays off.
+References, by renaming 231 fflib and 260 apex-recipes declarations: no use the checker reported was missed.
+387 methods we reported are places where the checker stays silent even for a wrong name. 40 more it did not
+confirm; all 40 were read and are real uses, 37 of them unqualified uses within one class. Overridable members and
+NebulaLogger and NPSP were not tested this way, so rename stays off.
+
+Links between languages (`cross-language.mjs`), against text search and the file system: 145 Apex imports, 209
+component imports, 169 template tags and 410 field imports. Two differ, both because the field's file name has other
+letter case, which Salesforce ignores.
+
+## Errors we add to working code (`false-errors.mjs`)
+
+Production components type-checked with our declarations and with `any` instead, TypeScript 5.9.3, real `lwc` types:
+
+| | Scripts | Added, strict | Added, not strict |
+|---|---|---|---|
+| NPSP | 138 | 11 | 4 |
+| NebulaLogger | 21 | 0 | 0 |
+| apex-recipes | 7 | 0 | 0 |
+
+None comes from a wrong type of ours. One is a parameter the Apex method does not have; the others come from what
+TypeScript infers for untyped JavaScript, such as a field first set to `null`.
