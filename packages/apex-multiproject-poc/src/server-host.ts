@@ -13,7 +13,7 @@ import {
 	type ServerCapabilities,
 	StreamMessageReader,
 	StreamMessageWriter,
-} from "vscode-languageserver-protocol/node";
+} from "vscode-languageserver-protocol/node.js";
 import { apexClientCapabilities } from "./client-capabilities.ts";
 import type { DxProject } from "./discovery.ts";
 import { loadWorkspace, readOwnedWorkspaceFiles } from "./workspace-load.ts";

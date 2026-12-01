@@ -9,7 +9,7 @@ import {
 	createProtocolConnection,
 	StreamMessageReader,
 	StreamMessageWriter,
-} from "vscode-languageserver-protocol/node";
+} from "vscode-languageserver-protocol/node.js";
 import { discoverProjects, listOwnedFiles } from "../src/discovery.ts";
 
 const jar = process.env.JORJE_JAR;

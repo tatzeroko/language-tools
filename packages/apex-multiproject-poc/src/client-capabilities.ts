@@ -1,7 +1,7 @@
 import type {
 	ClientCapabilities,
 	SymbolKind,
-} from "vscode-languageserver-protocol/node";
+} from "vscode-languageserver-protocol/node.js";
 
 const symbolKinds = Array.from({ length: 26 }, (_, i) => i + 1) as SymbolKind[];
 

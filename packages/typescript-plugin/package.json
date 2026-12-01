@@ -30,7 +30,8 @@
 	},
 	"scripts": {
 		"build": "tsc",
-		"prepublishOnly": "pnpm build"
+		"prepublishOnly": "pnpm build",
+		"test": "vitest run"
 	},
 	"devDependencies": {
 		"@types/node": "^25.0.3",

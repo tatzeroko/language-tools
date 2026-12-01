@@ -139,3 +139,8 @@ dist
 .DS_Store
 .sfdx
 .vim-force.com
+
+# Salesforce CLI local state (contains org ids) and generated Tatzeroko output
+.sf
+.tatzeroko
+*.vsix

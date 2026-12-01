@@ -39,7 +39,8 @@
 	},
 	"scripts": {
 		"build": "tsc",
-		"prepublishOnly": "pnpm build"
+		"prepublishOnly": "pnpm build",
+		"test": "vitest run"
 	},
 	"dependencies": {
 		"tree-sitter": "^0.22.4",

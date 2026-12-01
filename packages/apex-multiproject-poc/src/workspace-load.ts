@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { zipSync } from "fflate";
-import type { ProtocolConnection } from "vscode-languageserver-protocol/node";
+import type { ProtocolConnection } from "vscode-languageserver-protocol/node.js";
 import type { DxProject } from "./discovery.ts";
 import { listOwnedFiles } from "./discovery.ts";
 
