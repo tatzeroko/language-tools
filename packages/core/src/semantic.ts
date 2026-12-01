@@ -3,7 +3,11 @@ import { ApexIndex, type IndexedType } from "./index/apex-index";
 import { type ApexReference, FileResolver } from "./index/infer";
 import { type LwcImport, lwcImports } from "./lwc/facts";
 import { LwcIndex } from "./lwc/lwc-index";
-import { isSObjectFile, SObjectIndex } from "./metadata/sobject-index";
+import {
+	isDescribeFile,
+	isSObjectFile,
+	SObjectIndex,
+} from "./metadata/sobject-index";
 import { APEX_MODULE, importableMethods } from "./typings/generate";
 import { type SalesforceProject, WorkspaceModel } from "./workspace/model";
 import { normalizePath } from "./workspace/paths";
@@ -44,6 +48,10 @@ export class SemanticWorkspace {
 	/** Returns true when generated declarations may have changed. */
 	update(path: string, text: string): boolean {
 		const file = normalizePath(path);
+		if (isDescribeFile(file)) {
+			this.sobjects.update(file, text);
+			return true;
+		}
 		if (isApexFile(file)) {
 			this.apex.update(file, text);
 			// Offsets move with any edit, and declaration maps follow them.
@@ -134,13 +142,14 @@ export class SemanticWorkspace {
 	}
 
 	private symbolsAt(file: string, text: string, offset: number): Symbol_[] {
+		if (isDescribeFile(file)) return this.fieldSymbolsIn(file, offset);
 		if (isApexFile(file))
 			return this.resolver(file, text)
 				.at(offset)
 				.references.flatMap((reference) => this.toSymbol(reference));
 		const project = this.model.projectOf(file);
 		if (!project) return [];
-		if (isSObjectFile(file)) return this.fieldSymbolsIn(file);
+		if (isSObjectFile(file)) return this.fieldSymbolsIn(file, offset);
 		if (!isLwcFile(file)) return [];
 		// Facts of the text asked about, which may be unsaved.
 		const index = new LwcIndex(this.model);
@@ -183,10 +192,20 @@ export class SemanticWorkspace {
 		return [];
 	}
 
-	private fieldSymbolsIn(file: string): Symbol_[] {
-		const object = /\/objects\/([^/]+)\//.exec(file)?.[1] ?? "";
+	private fieldSymbolsIn(file: string, offset: number): Symbol_[] {
+		const object =
+			/\/objects\/([^/]+)\//.exec(file)?.[1] ??
+			/([^/]+)\.cls$/.exec(file)?.[1] ??
+			"";
 		return [...(this.sobjects.object(object, file)?.fields.values() ?? [])]
-			.filter((field) => field.file === file)
+			.filter(
+				(field) =>
+					field.file === file &&
+					// A describe class holds many fields, a metadata file one.
+					(!isDescribeFile(file) ||
+						(field.offset <= offset &&
+							offset <= field.offset + field.name.length)),
+			)
 			.map(fieldSymbol);
 	}
 

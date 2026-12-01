@@ -1,6 +1,6 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
-import { isSObjectFile } from "../metadata/sobject-index";
+import { isDescribeFile, isSObjectFile } from "../metadata/sobject-index";
 import { parseProject, type SalesforceProject, WorkspaceModel } from "./model";
 import { normalizePath } from "./paths";
 
@@ -28,6 +28,7 @@ export const isSkippedDirectory = (name: string) =>
 /** True when a change to `file` can affect the index. Used to filter watchers. */
 export function isRelevantPath(root: string, file: string): boolean {
 	const path = normalizePath(file);
+	if (isDescribeFile(path)) return path.startsWith(`${normalizePath(root)}/`);
 	const relative = path.slice(normalizePath(root).length + 1);
 	const parts = relative.split("/");
 	const name = parts.pop() ?? "";
@@ -94,6 +95,13 @@ export async function scanWorkspace(
 			projects.push(parseProject(manifest, await readFile(manifest, "utf8")));
 		} catch {}
 	}
+	for (const { root } of projects)
+		for (const kind of ["standardObjects", "customObjects"]) {
+			const folder = `${root}/.sfdx/tools/sobjects/${kind}`;
+			const names = await readdir(folder).catch(() => [] as string[]);
+			for (const name of names)
+				if (name.endsWith(".cls")) sobjectFiles.push(`${folder}/${name}`);
+		}
 	return {
 		model: new WorkspaceModel(projects),
 		apexFiles: apexFiles.sort(),

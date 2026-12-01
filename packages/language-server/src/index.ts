@@ -28,6 +28,7 @@ const WATCHED = [
 	"**/*.{cls,trigger}",
 	"**/sfdx-project.json",
 	"**/lwc/*/*.{js,ts,html}",
+	"**/.sfdx/tools/sobjects/*/*.cls",
 	"**/objects/*/*.object-meta.xml",
 	"**/objects/*/fields/*.field-meta.xml",
 ];

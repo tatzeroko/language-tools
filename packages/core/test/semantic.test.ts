@@ -246,6 +246,45 @@ describe("SObject namespaces", () => {
 	});
 });
 
+describe("described objects", () => {
+	const describe_ = (name: string, body: string) =>
+		`// This file is generated\nglobal class ${name} {\n${body}\n\n    global ${name} () \n    {\n    }\n}`;
+	const folder = "/w/.sfdx/tools/sobjects/standardObjects";
+	const { ws, define } = workspace({
+		[`${folder}/Account.cls`]: describe_(
+			"Account",
+			"    global Id Id;\n    global String Name;\n    global User Owner;\n    /* help */\n    global List<Contact> Contacts;\n    global Decimal AnnualRevenue;",
+		),
+		[`${folder}/User.cls`]: describe_("User", "    global String Email;"),
+		"/w/app/classes/Acc.cls":
+			"public class Acc { @AuraEnabled public static Account get() { Account a; a.Owner.Email.trim(); a.Contacts.size(); return a; } }",
+	});
+	const ACC = "/w/app/classes/Acc.cls";
+
+	it("types standard fields and relationships", () => {
+		expect(define(ACC, "Email")).toEqual(["User.cls:3 Email"]);
+		expect(define(ACC, "Owner")).toEqual(["Account.cls:5 Owner"]);
+		expect(ws.apex.resolveType("Account", ACC)).toEqual([]);
+	});
+
+	it("gives components standard fields without expanding relationships", () => {
+		const [project] = ws.model.projects.filter(({ root }) => root === "/w");
+		const { files } = generateTypings(
+			{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+			project,
+		);
+		const shapes = files["/w/.tatzeroko-virtual/shapes.d.ts"];
+		expect(shapes).toContain("AnnualRevenue: number;");
+		expect(shapes).toContain("Owner: any;");
+		expect(shapes).toContain("Contacts: any[];");
+		expect(shapes).not.toContain("interface User");
+	});
+
+	it("keeps one project's org out of another", () => {
+		expect(ws.sobjects.object("Account", "/w/ns/src/x.cls")).toBeUndefined();
+	});
+});
+
 describe("component facts", () => {
 	it("ignores comments, strings and regular expressions", () => {
 		const text = `// import x from "c/no";

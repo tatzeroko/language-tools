@@ -101,19 +101,43 @@ suite("with the official Salesforce extensions", () => {
 		assert.strictEqual(new Set(apex).size, apex.length);
 	});
 
-	test("leaves the same Apex definition to Salesforce", async () => {
-		const document = await open("classes/ContactController.cls");
-		const position = document.positionAt(
-			document.getText().indexOf("ContactController") + 1,
-		);
+	test("leaves Apex within a project to Salesforce, without duplicates", async function () {
+		this.timeout(240000);
+		const caller = await open("classes/ContactCaller.cls");
+		const call = caller.positionAt(caller.getText().indexOf("search(") + 1);
+		const started = Date.now();
 		const definitions = names(
+			await poll(
+				async () =>
+					(await vscode.commands.executeCommand<Answer[]>(
+						"vscode.executeDefinitionProvider",
+						caller.uri,
+						call,
+					)) ?? [],
+				(list) => list.length > 0,
+				180000,
+			),
+		);
+		console.log(
+			`apex definition: ${definitions} after ${Date.now() - started}ms`,
+		);
+		// Tatzeroko never answers this, so an answer proves the server is ready.
+		if (definitions.length === 0) {
+			console.log("SKIPPED: the Salesforce Apex server never answered");
+			this.skip();
+		}
+		assert.strictEqual(new Set(definitions).size, definitions.length);
+
+		const target = await open("classes/ContactController.cls");
+		const references = names(
 			(await vscode.commands.executeCommand<Answer[]>(
-				"vscode.executeDefinitionProvider",
-				document.uri,
-				position,
+				"vscode.executeReferenceProvider",
+				target.uri,
+				target.positionAt(target.getText().indexOf("search(String") + 1),
 			)) ?? [],
 		);
-		console.log(`class definition: ${definitions}`);
-		assert.ok(definitions.length <= 1, String(definitions));
+		console.log(`references with Apex server: ${references}`);
+		assert.ok(references.some((name) => name.startsWith("contactViewer.js")));
+		assert.strictEqual(new Set(references).size, references.length);
 	});
 });

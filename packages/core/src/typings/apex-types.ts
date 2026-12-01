@@ -117,6 +117,17 @@ export class ApexTypeMapper {
 		const fields: ShapeField[] = [];
 		for (const field of view.fields.values()) {
 			const { file, position } = field;
+			if (field.apexType) {
+				if (fields.some(({ name: known }) => known === field.name)) continue;
+				fields.push({
+					name: field.name,
+					type: describedType(field.apexType),
+					optional: false,
+					file,
+					position,
+				});
+				continue;
+			}
 			// Unqueried fields are absent, but optional ones would flag valid reads.
 			fields.push({
 				name: field.name,
@@ -189,6 +200,13 @@ export class ApexTypeMapper {
 		});
 		return `_.${name}`;
 	}
+}
+
+/** Objects are not expanded, or one would bring the whole schema with it. */
+function describedType(apexType: string): string {
+	const simple = PRIMITIVES[apexType.toLowerCase()];
+	if (simple) return simple;
+	return elementType(apexType) === undefined ? "any" : "any[]";
 }
 
 const array = (element: string) =>

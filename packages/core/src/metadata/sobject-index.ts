@@ -1,12 +1,16 @@
+import { extractApexFacts } from "../apex/facts";
 import { type Position, positionAt } from "../apex/position";
+import { SymbolPool } from "../apex/symbol-pool";
 import type { WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
 
 export type SObjectField = {
 	/** API name as its project writes it, without the namespace prefix. */
 	readonly name: string;
-	/** Metadata type, e.g. `Text`, or an Apex type for described fields. */
+	/** Metadata type, e.g. `Text`. Empty for described fields. */
 	readonly type: string;
+	/** Apex type, when the field comes from a describe. */
+	readonly apexType?: string;
 	readonly referenceTo?: string;
 	readonly relationshipName?: string;
 	readonly file: string;
@@ -20,10 +24,25 @@ export type SObjectView = {
 	readonly fields: ReadonlyMap<string, SObjectField>;
 };
 
+type Described = {
+	readonly root: string;
+	readonly name: string;
+	readonly fields: ReadonlyMap<string, SObjectField>;
+};
+
 type Source = { readonly object: string; readonly field?: SObjectField };
 
 const FIELD = /\/objects\/([^/]+)\/fields\/[^/]+\.field-meta\.xml$/;
 const OBJECT = /\/objects\/([^/]+)\/[^/]+\.object-meta\.xml$/;
+
+/**
+ * Classes the Salesforce extension writes to describe an org's objects. They are
+ * only read, and only used for the project they belong to.
+ */
+const DESCRIBED =
+	/^(.*)\/\.sfdx\/tools\/sobjects\/(?:standardObjects|customObjects)\/([^/]+)\.cls$/;
+
+export const isDescribeFile = (path: string) => DESCRIBED.test(path);
 
 export const isSObjectFile = (path: string) =>
 	FIELD.test(path) || OBJECT.test(path);
@@ -34,6 +53,10 @@ const tag = (xml: string, name: string) =>
 /** Objects and fields declared as source metadata. */
 export class SObjectIndex {
 	private readonly files = new Map<string, Source>();
+	private readonly described = new Map<string, Described>();
+	/** Project root and lower-case object name to the describe file. */
+	private readonly describedBy = new Map<string, string>();
+	private readonly pool = new SymbolPool();
 	/** Lower-case object name to the files that mention it. */
 	private readonly byObject = new Map<string, Set<string>>();
 
@@ -47,13 +70,19 @@ export class SObjectIndex {
 		this.model = model;
 	}
 
-	paths(): IterableIterator<string> {
-		return this.files.keys();
+	*paths(): Generator<string> {
+		yield* this.files.keys();
+		yield* this.described.keys();
 	}
 
 	update(path: string, xml: string) {
 		const file = normalizePath(path);
 		this.remove(file);
+		const describe = DESCRIBED.exec(file);
+		if (describe) {
+			this.updateDescribed(file, describe[1], xml);
+			return;
+		}
 		const match = FIELD.exec(file) ?? OBJECT.exec(file);
 		if (!match) return;
 		const object = match[1];
@@ -81,8 +110,44 @@ export class SObjectIndex {
 		else this.byObject.set(key, new Set([file]));
 	}
 
+	private updateDescribed(file: string, root: string, text: string) {
+		const [type] = extractApexFacts(text, this.pool).types;
+		if (!type) return;
+		const fields = new Map<string, SObjectField>();
+		let line = 0;
+		let lineStart = 0;
+		for (const member of type.members) {
+			if (member.kind !== "field") continue;
+			// Members are in order, so the file is walked once.
+			for (;;) {
+				const next = text.indexOf("\n", lineStart);
+				if (next < 0 || next >= member.offset) break;
+				lineStart = next + 1;
+				line++;
+			}
+			fields.set(this.pool.intern(member.name.toLowerCase()), {
+				name: member.name,
+				type: "",
+				apexType: member.type,
+				file,
+				offset: member.offset,
+				position: { line, column: member.offset - lineStart },
+			});
+		}
+		this.described.set(file, { root, name: type.name, fields });
+		this.describedBy.set(`${root}\0${type.name.toLowerCase()}`, file);
+	}
+
 	remove(path: string): boolean {
 		const file = normalizePath(path);
+		const describe = this.described.get(file);
+		if (describe) {
+			this.described.delete(file);
+			this.describedBy.delete(
+				`${describe.root}\0${describe.name.toLowerCase()}`,
+			);
+			return true;
+		}
 		const source = this.files.get(file);
 		if (!source) return false;
 		this.files.delete(file);
@@ -129,6 +194,15 @@ export class SObjectIndex {
 						});
 				}
 			}
+		}
+		const describe = this.described.get(
+			this.describedBy.get(`${from?.root}\0${wanted}`) ?? "",
+		);
+		if (describe) {
+			display ??= describe.name;
+			// Source metadata is nearer to the code than the last describe.
+			for (const [key, field] of describe.fields)
+				if (!fields.has(key)) fields.set(key, field);
 		}
 		return display === undefined ? undefined : { name: display, fields };
 	}
@@ -181,6 +255,7 @@ export class SObjectIndex {
 	): string | undefined {
 		const found = this.field(object, field, fromFile);
 		if (!found) return this.childType(object, field, fromFile);
+		if (found.apexType) return found.apexType;
 		if (field.toLowerCase().endsWith("__r"))
 			return found.referenceTo ?? "SObject";
 		return APEX_TYPES[found.type.toLowerCase()] ?? "String";
