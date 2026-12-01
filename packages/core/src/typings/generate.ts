@@ -2,75 +2,61 @@ import * as path from "node:path";
 import { renderApexDocBlock } from "../apex/apex-doc";
 import type { ApexMember } from "../apex/facts";
 import type { ApexIndex, IndexedType } from "../index/apex-index";
+import type { LwcIndex } from "../lwc/lwc-index";
+import type { SObjectIndex } from "../metadata/sobject-index";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { ApexTypeMapper, auraMethods } from "./apex-types";
-import { positionAt, singleMapping } from "./source-map";
+import { type Mapping, positionAt, sourceMap } from "./source-map";
 
-export type GeneratedFile = { readonly path: string; readonly content: string };
+/** Declarations of one project. Nothing here is written to disk. */
+export type ProjectTypings = {
+	readonly root: string;
+	/** Module name to the file that declares it, virtual or real. */
+	readonly modules: Readonly<Record<string, string>>;
+	/** Virtual path to content. Paths are inside the project but do not exist. */
+	readonly files: Readonly<Record<string, string>>;
+};
 
 export type TypingInput = {
 	readonly model: WorkspaceModel;
 	readonly index: ApexIndex;
-	readonly lwcFiles: ReadonlyArray<string>;
-	/** Current text of an indexed Apex file. */
+	readonly sobjects: SObjectIndex;
+	readonly lwc: LwcIndex;
+	/** Current text of an indexed file. */
 	readonly readText: (file: string) => string;
 };
 
-export const OUTPUT_DIRECTORY = ".tatzeroko";
+/** Marks virtual paths. Must match the TypeScript plugin. */
+export const VIRTUAL_FOLDER = "/.tatzeroko-virtual/";
 
-/**
- * Declarations for one project, as plain files that need no TypeScript plugin.
- * Declaration maps send "go to definition" to the Apex source.
- */
-export function generateTypings(
-	input: TypingInput,
+export const APEX_MODULE = "@salesforce/apex/";
+
+type Method = {
+	readonly module: string;
+	readonly indexed: IndexedType;
+	readonly method: ApexMember;
+};
+
+/** Apex methods a project's components can import. First declaration wins. */
+export function importableMethods(
+	index: ApexIndex,
 	project: SalesforceProject,
-): GeneratedFile[] {
-	const out = `${project.root}/${OUTPUT_DIRECTORY}`;
-	const mapper = new ApexTypeMapper(input.index);
-	const files: GeneratedFile[] = [];
-	const modules = new Set<string>();
-
-	for (const file of input.index.paths()) {
-		for (const indexed of input.index.typesIn(file)) {
+): Method[] {
+	const out = new Map<string, Method>();
+	for (const file of index.paths()) {
+		for (const indexed of index.typesIn(file)) {
 			for (const method of auraMethods(indexed.type)) {
 				const prefix = modulePrefix(project, indexed, method);
 				if (prefix === undefined) continue;
-				const module = `${prefix}${indexed.type.name}.${method.name}`;
-				// First declaration wins; a duplicate does not deploy either.
-				if (modules.has(module)) continue;
-				modules.add(module);
-				files.push(
-					...renderMethod(input, out, module, indexed, method, mapper),
-				);
+				const module = `${APEX_MODULE}${prefix}${indexed.type.name}.${method.name}`;
+				const known = out.get(module);
+				const isOwn = indexed.unit?.project === project;
+				if (!known || (isOwn && known.indexed.unit?.project !== project))
+					out.set(module, { module, indexed, method });
 			}
 		}
 	}
-
-	files.push({
-		path: `${out}/types/shapes.d.ts`,
-		content: `${[
-			'import type * as _ from "./shapes";',
-			"export type SObjectRecord = { Id?: string; [field: string]: unknown };",
-			...[...mapper.shapes.entries()].sort().map(([, text]) => text),
-		].join("\n")}\n`,
-	});
-	files.push({
-		path: `${out}/tsconfig.json`,
-		content: `${JSON.stringify(
-			{
-				compilerOptions: {
-					paths: {
-						"@salesforce/apex/*": ["./types/apex/*"],
-						...componentPaths(input, project, out),
-					},
-				},
-			},
-			null,
-			"\t",
-		)}\n`,
-	});
-	return files;
+	return [...out.values()].sort((a, b) => (a.module < b.module ? -1 : 1));
 }
 
 /** Module prefix under which a project sees a method, or undefined if it cannot. */
@@ -80,80 +66,123 @@ function modulePrefix(
 	method: ApexMember,
 ): string | undefined {
 	if (!unit) return undefined;
-	if (unit.project === project) return "";
 	const { namespace } = unit.project;
-	if (namespace === project.namespace) return "";
+	if (unit.project === project || namespace === project.namespace) return "";
 	const global =
 		type.modifiers.includes("global") && method.modifiers.includes("global");
 	return namespace !== "" && global ? `${namespace}.` : undefined;
 }
 
+export function generateTypings(
+	input: TypingInput,
+	project: SalesforceProject,
+): ProjectTypings {
+	const out = `${project.root}${VIRTUAL_FOLDER}`;
+	const mapper = new ApexTypeMapper(input.index, input.sobjects);
+	const modules: Record<string, string> = {};
+	const files: Record<string, string> = {};
+	for (const method of importableMethods(input.index, project)) {
+		const file = `${out}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
+		modules[method.module] = file;
+		renderMethod(input, file, method, mapper, files);
+	}
+	if (Object.keys(modules).length > 0)
+		renderShapes(input, `${out}shapes.d.ts`, mapper, files);
+	for (const [module, file] of input.lwc.components(project))
+		modules[module] = file;
+	return { root: project.root, modules, files };
+}
+
+/** Collects text and the positions of mapped names within it. */
+class Writer {
+	private readonly lines: string[] = [];
+	private readonly mappings: Mapping[] = [];
+	private readonly texts = new Map<string, string>();
+
+	constructor(
+		private readonly file: string,
+		private readonly readText: (file: string) => string,
+	) {}
+
+	line(text: string) {
+		this.lines.push(...text.split("\n"));
+	}
+
+	mapped(
+		before: string,
+		name: string,
+		after: string,
+		source: { readonly file: string; readonly offset: number },
+	) {
+		let text = this.texts.get(source.file);
+		if (text === undefined) {
+			text = this.readText(source.file);
+			this.texts.set(source.file, text);
+		}
+		this.mappings.push({
+			generated: { line: this.lines.length, column: before.length },
+			source: path.posix.relative(path.posix.dirname(this.file), source.file),
+			original: positionAt(text, source.offset),
+			length: name.length,
+		});
+		this.lines.push(before + name + after);
+	}
+
+	finish(files: Record<string, string>) {
+		const base = path.posix.basename(this.file);
+		files[this.file] =
+			`${this.lines.join("\n")}\n//# sourceMappingURL=${base}.map\n`;
+		files[`${this.file}.map`] = sourceMap(base, this.mappings);
+	}
+}
+
 function renderMethod(
 	{ readText }: TypingInput,
-	out: string,
-	module: string,
-	{ file }: IndexedType,
-	method: ApexMember,
+	path_: string,
+	{ indexed: { file }, method }: Method,
 	mapper: ApexTypeMapper,
-): GeneratedFile[] {
-	const text = readText(file);
+	files: Record<string, string>,
+) {
+	const writer = new Writer(path_, readText);
 	const params = method.params
 		.map((param) => `${param.name}: ${mapper.map(param.type, file)}`)
 		.join("; ");
 	const result = mapper.map(method.type, file);
-	const comment = method.doc ? text.slice(...method.doc) : "";
-	const doc = comment.startsWith("/**") ? renderApexDocBlock(comment) : "";
-	const lines = [
-		'import type * as _ from "../shapes";',
-		...(doc ? doc.trimEnd().split("\n") : []),
-	];
-	const signature = params ? `params: { ${params} }` : "";
-	const head = "export default function ";
-	const path_ = `${out}/types/apex/${module}.d.ts`;
-	const base = path.posix.basename(path_);
-	const source = path.posix.relative(path.posix.dirname(path_), file);
-	const generated = { line: lines.length, column: head.length };
-	lines.push(
-		`${head}${method.name}(${signature}): Promise<${result}>;`,
-		`//# sourceMappingURL=${base}.map`,
+	writer.line('import type * as _ from "../shapes";');
+	const comment = method.doc ? readText(file).slice(...method.doc) : "";
+	if (comment.startsWith("/**"))
+		writer.line(renderApexDocBlock(comment).trimEnd());
+	writer.mapped(
+		"export default function ",
+		method.name,
+		`(${params ? `params: { ${params} }` : ""}): Promise<${result}>;`,
+		{ file, offset: method.offset },
 	);
-	return [
-		{ path: path_, content: `${lines.join("\n")}\n` },
-		{
-			path: `${path_}.map`,
-			content: singleMapping(
-				base,
-				source,
-				generated,
-				positionAt(text, method.offset),
-				method.name.length,
-			),
-		},
-	];
+	writer.finish(files);
 }
 
-function componentPaths(
-	{ model, lwcFiles }: TypingInput,
-	project: SalesforceProject,
-	out: string,
-): Record<string, string[]> {
-	const paths = new Map<string, string[]>();
-	for (const file of lwcFiles) {
-		const match = /^(.*\/lwc\/([^/]+)\/)([^/]+)\.(js|ts)$/.exec(file);
-		if (!match || match[2] !== match[3]) continue;
-		const owner = model.projectOf(file);
-		if (!owner) continue;
-		const own = owner === project || owner.namespace === project.namespace;
-		if (!own && owner.namespace === "") continue;
-		const module = `${own ? "c" : owner.namespace}/${match[2]}`;
-		const target = path.posix.relative(out, `${match[1]}${match[3]}`);
-		const entry = target.startsWith(".") ? target : `./${target}`;
-		const list = paths.get(module) ?? [];
-		if (list.includes(entry)) continue;
-		// The project's own component outranks one from a sibling project.
-		if (owner === project) list.unshift(entry);
-		else list.push(entry);
-		paths.set(module, list);
+function renderShapes(
+	{ readText }: TypingInput,
+	path_: string,
+	mapper: ApexTypeMapper,
+	files: Record<string, string>,
+) {
+	const writer = new Writer(path_, readText);
+	writer.line('import type * as _ from "./shapes";');
+	writer.line(
+		"export interface SObjectRecord { Id?: string; [field: string]: unknown }",
+	);
+	for (const shape of mapper.allShapes()) {
+		const base = shape.base ? ` extends _.${shape.base}` : "";
+		writer.line(`export interface ${shape.name}${base} {`);
+		for (const field of shape.fields)
+			writer.mapped(
+				"\t",
+				field.name,
+				`${field.optional ? "?" : ""}: ${field.type};`,
+				field,
+			);
+		writer.line("}");
 	}
-	return Object.fromEntries([...paths].sort(([a], [b]) => (a < b ? -1 : 1)));
+	writer.finish(files);
 }

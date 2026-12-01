@@ -1,0 +1,115 @@
+import type * as ts from "typescript/lib/tsserverlibrary";
+
+/** Must match VIRTUAL_FOLDER in @tatzeroko/core. */
+const VIRTUAL_FOLDER = "/.tatzeroko-virtual/";
+
+export type ProjectTypings = {
+	readonly root: string;
+	readonly modules: Readonly<Record<string, string>>;
+	readonly files: Readonly<Record<string, string>>;
+};
+
+type Project = {
+	readonly root: string;
+	readonly modules: ReadonlyMap<string, string>;
+};
+
+/**
+ * Declarations held in memory. One store serves the whole tsserver process,
+ * because tsserver creates the plugin once per project but shares its host.
+ */
+export class VirtualFiles {
+	private files = new Map<string, string>();
+	/** Deepest roots first. */
+	private projects: Project[] = [];
+	private readonly watchers = new Map<string, Set<ts.FileWatcherCallback>>();
+	private readonly patched = new WeakSet<ts.server.ServerHost>();
+	private modifiedAt = new Date();
+
+	/** Makes the host serve virtual paths. Every other path is untouched. */
+	attach(host: ts.server.ServerHost) {
+		if (this.patched.has(host)) return;
+		this.patched.add(host);
+		const fileExists = host.fileExists.bind(host);
+		const readFile = host.readFile.bind(host);
+		const watchFile = host.watchFile.bind(host);
+		const getFileSize = host.getFileSize?.bind(host);
+		const getModifiedTime = host.getModifiedTime?.bind(host);
+		host.fileExists = (path) =>
+			isVirtual(path) ? this.files.has(path) : fileExists(path);
+		host.readFile = (path, encoding) =>
+			isVirtual(path) ? this.files.get(path) : readFile(path, encoding);
+		host.watchFile = (path, callback, ...rest) =>
+			isVirtual(path)
+				? this.watch(path, callback)
+				: watchFile(path, callback, ...rest);
+		if (getFileSize)
+			host.getFileSize = (path) =>
+				isVirtual(path)
+					? (this.files.get(path)?.length ?? 0)
+					: getFileSize(path);
+		if (getModifiedTime)
+			host.getModifiedTime = (path) =>
+				isVirtual(path) ? this.modifiedAt : getModifiedTime(path);
+	}
+
+	/** Returns the changed files, and whether modules need to be resolved again. */
+	replace(projects: ReadonlyArray<ProjectTypings>) {
+		const files = new Map<string, string>();
+		for (const project of projects)
+			for (const [path, content] of Object.entries(project.files))
+				if (isVirtual(path)) files.set(path, content);
+		const changed = [...files].flatMap(([path, content]) => {
+			const before = this.files.get(path);
+			return before !== undefined && before !== content ? [path] : [];
+		});
+		const modules = moduleState(this.projects);
+		this.projects = projects
+			.map(({ root, modules }) => ({
+				root,
+				modules: new Map(Object.entries(modules)),
+			}))
+			.sort((a, b) => b.root.length - a.root.length);
+		this.files = files;
+		this.modifiedAt = new Date();
+		return { changed, modulesChanged: modules !== moduleState(this.projects) };
+	}
+
+	notify(path: string, kind: ts.FileWatcherEventKind) {
+		for (const callback of this.watchers.get(path) ?? []) callback(path, kind);
+	}
+
+	resolve(module: string, containingFile: string): string | undefined {
+		return this.projectOf(containingFile)?.modules.get(module);
+	}
+
+	/** Whether a file belongs to a project with generated declarations. */
+	covers(file: string): boolean {
+		return this.projectOf(file) !== undefined;
+	}
+
+	private projectOf(file: string): Project | undefined {
+		const path = file.replace(/\\/g, "/");
+		return this.projects.find(({ root }) => path.startsWith(`${root}/`));
+	}
+
+	private watch(
+		path: string,
+		callback: ts.FileWatcherCallback,
+	): ts.FileWatcher {
+		const set = this.watchers.get(path) ?? new Set();
+		this.watchers.set(path, set);
+		set.add(callback);
+		return {
+			close: () => {
+				set.delete(callback);
+				if (set.size === 0) this.watchers.delete(path);
+			},
+		};
+	}
+}
+
+const isVirtual = (path: string) => path.includes(VIRTUAL_FOLDER);
+
+const moduleState = (projects: ReadonlyArray<Project>) =>
+	JSON.stringify(projects.map(({ root, modules }) => [root, ...modules]));

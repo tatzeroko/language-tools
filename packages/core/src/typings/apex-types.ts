@@ -1,5 +1,11 @@
 import type { ApexMember, ApexType } from "../apex/facts";
 import type { ApexIndex, IndexedType } from "../index/apex-index";
+import { elementType } from "../index/infer";
+import {
+	fieldTypeScript,
+	type SObjectIndex,
+	type SObjectView,
+} from "../metadata/sobject-index";
 
 const PRIMITIVES: Record<string, string> = {
 	string: "string",
@@ -32,40 +38,97 @@ export const auraMethods = (type: ApexType): ApexMember[] =>
 			)
 		: [];
 
+export type ShapeField = {
+	readonly name: string;
+	readonly type: string;
+	readonly optional: boolean;
+	readonly file: string;
+	readonly offset: number;
+};
+
+export type Shape = {
+	readonly name: string;
+	readonly base?: string;
+	readonly fields: ReadonlyArray<ShapeField>;
+};
+
 /**
- * Maps Apex types to TypeScript and records the class shapes they need. Shape
- * references are written `_.Name`, so no class name can shadow a global type.
+ * Maps Apex types to TypeScript and records the class and object shapes they
+ * need. Shape references are written `_.Name`, so no class name can shadow a
+ * global type.
  */
 export class ApexTypeMapper {
-	/** Interface name to declaration text. */
-	readonly shapes = new Map<string, string>();
+	private readonly shapes = new Map<string, Shape | undefined>();
 	private readonly names = new Map<ApexType, string>();
+	private readonly objects = new Map<string, string>();
 
-	constructor(private readonly index: ApexIndex) {}
+	constructor(
+		private readonly index: ApexIndex,
+		private readonly sobjects: SObjectIndex,
+	) {}
+
+	/** In name order, so output does not depend on discovery order. */
+	allShapes(): Shape[] {
+		return [...this.shapes.values()]
+			.filter((shape): shape is Shape => shape !== undefined)
+			.sort((a, b) => (a.name < b.name ? -1 : 1));
+	}
 
 	map(apexType: string, fromFile: string): string {
 		const type = apexType.replace(/\s+/g, "");
-		if (type.endsWith("[]"))
-			return array(this.map(type.slice(0, -2), fromFile));
 		const primitive = PRIMITIVES[type.toLowerCase()];
 		if (primitive) return primitive;
-		const generic = /^(?:system\.)?(list|set|iterable|map)<(.+)>$/i.exec(type);
-		if (generic) {
-			const args = splitArguments(generic[2]);
-			const values = this.map(args[args.length - 1], fromFile);
-			return generic[1].toLowerCase() === "map"
-				? `Record<string, ${values}>`
-				: array(values);
-		}
+		const map = /^(?:system\.)?map<[^,]+,(.+)>$/i.exec(type);
+		if (map) return `Record<string, ${this.map(map[1], fromFile)}>`;
+		const element = elementType(type);
+		if (element !== undefined) return array(this.map(element, fromFile));
 		const resolved = this.index.resolveType(type, fromFile);
-		if (resolved.length === 1) return this.shape(resolved[0]);
-		// An unknown plain name is almost always an SObject, e.g. Account.
-		return resolved.length === 0 && /^\w+$/.test(type)
-			? "_.SObjectRecord"
-			: "unknown";
+		if (resolved.length === 1) return this.classShape(resolved[0]);
+		if (resolved.length > 1 || !/^\w+$/.test(type)) return "unknown";
+		const object = this.sobjects.object(type, fromFile);
+		// An unknown plain name is almost always an SObject without metadata here.
+		return object ? this.objectShape(object, fromFile) : "_.SObjectRecord";
 	}
 
-	private shape({ type, file }: IndexedType): string {
+	private reserve(base: string): string {
+		let name = base;
+		for (let n = 2; this.shapes.has(name) || name === "SObjectRecord"; n++)
+			name = `${base}_${n}`;
+		// Reserved before its members are mapped, because shapes may be recursive.
+		this.shapes.set(name, undefined);
+		return name;
+	}
+
+	private objectShape(view: SObjectView, fromFile: string): string {
+		const known = this.objects.get(view.name.toLowerCase());
+		if (known) return `_.${known}`;
+		const name = this.reserve(view.name);
+		this.objects.set(view.name.toLowerCase(), name);
+		const fields: ShapeField[] = [];
+		for (const field of view.fields.values()) {
+			const { file, offset } = field;
+			// Only queried fields are sent, so every one is optional.
+			fields.push({
+				name: field.name,
+				type: fieldTypeScript(field.type),
+				optional: true,
+				file,
+				offset,
+			});
+			if (!field.referenceTo || !field.name.endsWith("__c")) continue;
+			fields.push({
+				name: `${field.name.slice(0, -1)}r`,
+				type: this.map(field.referenceTo, fromFile),
+				optional: true,
+				file,
+				offset,
+			});
+		}
+		this.shapes.set(name, { name, base: "SObjectRecord", fields });
+		return `_.${name}`;
+	}
+
+	private classShape({ type, file }: IndexedType): string {
 		const known = this.names.get(type);
 		if (known) return `_.${known}`;
 		if (type.kind === "enum")
@@ -74,40 +137,41 @@ export class ApexTypeMapper {
 				"never"
 			);
 		if (type.kind !== "class") return "unknown";
-		const base = [type.outer, type.name].filter(Boolean).join("_");
-		let name = base;
-		for (let n = 2; this.shapes.has(name); n++) name = `${base}_${n}`;
-		// Registered before its members, because shapes may be recursive.
+		const name = this.reserve(
+			[type.outer, type.name].filter(Boolean).join("_"),
+		);
 		this.names.set(type, name);
-		this.shapes.set(name, "");
-		const lines = type.members
-			.filter(
-				(member) =>
+		const fields = new Map<string, ShapeField>();
+		// Inherited properties are serialised too; the subclass one wins.
+		const seen = new Set<ApexType>();
+		let level: IndexedType | undefined = { type, file, unit: undefined };
+		while (level && !seen.has(level.type)) {
+			seen.add(level.type);
+			const owner: IndexedType = level;
+			for (const member of owner.type.members) {
+				const serialised =
 					(member.kind === "field" || member.kind === "property") &&
 					!member.modifiers.includes("static") &&
-					isAuraEnabled(member),
-			)
-			.map((member) => `\t${member.name}: ${this.map(member.type, file)};`);
-		this.shapes.set(name, `export interface ${name} {\n${lines.join("\n")}\n}`);
+					isAuraEnabled(member);
+				if (!serialised || fields.has(member.name)) continue;
+				fields.set(member.name, {
+					name: member.name,
+					type: this.map(member.type, owner.file),
+					optional: false,
+					file: owner.file,
+					offset: member.offset,
+				});
+			}
+			level = owner.type.superTypes
+				.map((superType) => this.index.resolveType(superType, owner.file))
+				.find(
+					(found) => found.length === 1 && found[0].type.kind === "class",
+				)?.[0];
+		}
+		this.shapes.set(name, { name, fields: [...fields.values()] });
 		return `_.${name}`;
 	}
 }
 
 const array = (element: string) =>
 	element.includes("|") ? `(${element})[]` : `${element}[]`;
-
-function splitArguments(text: string): string[] {
-	const out: string[] = [];
-	let depth = 0;
-	let from = 0;
-	for (let i = 0; i < text.length; i++) {
-		if (text[i] === "<") depth++;
-		else if (text[i] === ">") depth--;
-		else if (text[i] === "," && depth === 0) {
-			out.push(text.slice(from, i));
-			from = i + 1;
-		}
-	}
-	out.push(text.slice(from));
-	return out;
-}

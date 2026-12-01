@@ -1,14 +1,7 @@
 // Packs the publishable packages, installs them the way users do, outside the
 // workspace, and checks that the installed server generates declarations.
 import { execFileSync, execSync, spawn } from "node:child_process";
-import {
-	existsSync,
-	mkdirSync,
-	mkdtempSync,
-	readdirSync,
-	readFileSync,
-	writeFileSync,
-} from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -73,13 +66,19 @@ send({
 	},
 });
 send({ method: "initialized", params: {} });
-const out = path.join(work, ".tatzeroko/types/apex/Ctl.go.d.ts");
-for (let i = 0; i < 100 && !existsSync(out); i++)
+let received = "";
+server.stdout.on("data", (chunk) => {
+	received += chunk;
+});
+const expected = "go(params: { x: string }): Promise<string>";
+for (let i = 0; i < 100 && !received.includes(expected); i++)
 	await new Promise((r) => setTimeout(r, 100));
 server.kill();
-const text = existsSync(out) ? readFileSync(out, "utf8") : "";
-if (!text.includes("go(params: { x: string }): Promise<string>"))
+if (!received.includes(expected))
 	throw new Error(
-		`Unexpected output on ${process.platform}-${process.arch}: ${text}`,
+		`Unexpected output on ${process.platform}-${process.arch}: ${received}`,
 	);
+const entries = readdirSync(work).sort().join();
+if (entries !== "app,sfdx-project.json")
+	throw new Error(`The server wrote to the project: ${entries}`);
 console.log(`ok on ${process.platform}-${process.arch}`);

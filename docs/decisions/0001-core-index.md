@@ -43,5 +43,4 @@ dependency, undeclared. Namespaced code is visible outside only if `global`, or
 
 ## Known gaps
 
-No expression typing, so `variable.method()` is not resolved. SObjects map to a loose record type.
 Package dependencies by id (not name) are not linked. Symlinked folders are not followed.

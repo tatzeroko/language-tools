@@ -13,6 +13,8 @@ extension depends on it. Retested with hash-pinned releases:
 The prototype's report recorded `2,0,0,0,0` on Linux, so the defect is timing-dependent. "Edit
 detected" (check 2) passed once in four runs on 0.11.85 and never on 0.12.0.
 
+Both versions advertise completion only in `development` server mode; the default is `production`.
+
 Cross-project go to definition (#24) does not need this server. It is answered by the core index,
 behind `tatzeroko.experimental.crossProjectApex` (off by default), only for targets in *another*
 project, so it does not duplicate the Salesforce extension. Retest on each upstream minor release.

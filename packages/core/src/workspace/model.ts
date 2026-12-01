@@ -134,8 +134,8 @@ export class WorkspaceModel {
 			name !== undefined &&
 			from.dependencies.some((dependency) => dependency.name === name);
 		if (from.project === to.project) {
-			// Only a package naming its dependencies hides its siblings.
-			if (from.packageName === undefined || name === undefined) return "own";
+			// Unpackaged source sees everything; a package sees what it declares.
+			if (from.packageName === undefined) return "own";
 			return declared ? "declared" : "undeclared";
 		}
 		return declared ? "declared" : "undeclared";

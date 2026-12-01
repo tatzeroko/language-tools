@@ -1,7 +1,11 @@
 export * from "./apex/facts";
 export { SymbolPool } from "./apex/symbol-pool";
 export * from "./index/apex-index";
-export * from "./index/definition";
+export * from "./index/infer";
+export * from "./lwc/facts";
+export * from "./lwc/lwc-index";
+export * from "./metadata/sobject-index";
+export * from "./semantic";
 export * from "./typings/generate";
 export * from "./workspace/model";
 export { isInside, normalizePath } from "./workspace/paths";

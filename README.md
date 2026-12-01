@@ -13,7 +13,8 @@ with deeper Salesforce-specific type intelligence planned for future releases.
 - Salesforce workspace detection and awareness
 - Integration with TypeScript and editor tooling (via TS plugin and language server)
 - Custom file and module resolution for Salesforce project layouts
-- **Typed Apex imports** — writes declarations for `@AuraEnabled` methods, including their classes and enums, to a git-ignored `.tatzeroko` folder in each Salesforce project; go to definition opens the Apex method
+- **Typed Apex imports** — `@AuraEnabled` methods, wrapper classes, enums and custom objects, with go to definition into Apex and field metadata. Everything stays in memory: no files are written to your project
+- **Cross-language references** between Apex, LWC scripts, templates and fields
 - **Several Salesforce projects in one workspace**, each with its own namespace and package boundaries
 - **TypeScript module resolution** for `@salesforce/apex/*` modules and LWC `c/*` components
 

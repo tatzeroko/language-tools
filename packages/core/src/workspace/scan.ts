@@ -1,5 +1,6 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
+import { isSObjectFile } from "../metadata/sobject-index";
 import { parseProject, type SalesforceProject, WorkspaceModel } from "./model";
 import { normalizePath } from "./paths";
 
@@ -15,6 +16,7 @@ export type WorkspaceScan = {
 	readonly model: WorkspaceModel;
 	readonly apexFiles: ReadonlyArray<string>;
 	readonly lwcFiles: ReadonlyArray<string>;
+	readonly sobjectFiles: ReadonlyArray<string>;
 };
 
 export const isApexFile = (file: string) => /\.(cls|trigger)$/i.test(file);
@@ -30,7 +32,12 @@ export function isRelevantPath(root: string, file: string): boolean {
 	const parts = relative.split("/");
 	const name = parts.pop() ?? "";
 	if (parts.some(isSkippedDirectory)) return false;
-	return name === "sfdx-project.json" || isApexFile(name) || isLwcFile(path);
+	return (
+		name === "sfdx-project.json" ||
+		isApexFile(name) ||
+		isLwcFile(path) ||
+		isSObjectFile(path)
+	);
 }
 
 export function isLwcFile(path: string): boolean {
@@ -44,6 +51,7 @@ export async function scanWorkspace(
 ): Promise<WorkspaceScan> {
 	const apexFiles: string[] = [];
 	const lwcFiles: string[] = [];
+	const sobjectFiles: string[] = [];
 	const manifests: string[] = [];
 	const seen = new Set<string>();
 	let pending = roots.map(normalizePath);
@@ -64,6 +72,7 @@ export async function scanWorkspace(
 			else if (entry.name === "sfdx-project.json") manifests.push(path);
 			else if (isApexFile(entry.name)) apexFiles.push(path);
 			else if (isLwcFile(path)) lwcFiles.push(path);
+			else if (isSObjectFile(path)) sobjectFiles.push(path);
 		}
 		return children;
 	};
@@ -89,5 +98,6 @@ export async function scanWorkspace(
 		model: new WorkspaceModel(projects),
 		apexFiles: apexFiles.sort(),
 		lwcFiles: lwcFiles.sort(),
+		sobjectFiles: sobjectFiles.sort(),
 	};
 }

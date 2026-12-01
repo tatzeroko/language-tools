@@ -1,0 +1,194 @@
+import type { WorkspaceModel } from "../workspace/model";
+import { normalizePath } from "../workspace/paths";
+
+export type SObjectField = {
+	/** API name as its project writes it, without the namespace prefix. */
+	readonly name: string;
+	/** Metadata type, e.g. `Text`, or an Apex type for described fields. */
+	readonly type: string;
+	readonly referenceTo?: string;
+	readonly relationshipName?: string;
+	readonly file: string;
+	readonly offset: number;
+};
+
+export type SObjectView = {
+	readonly name: string;
+	/** Fields as seen from the asking project, by lower-case API name. */
+	readonly fields: ReadonlyMap<string, SObjectField>;
+};
+
+type Source = { readonly object: string; readonly field?: SObjectField };
+
+const FIELD = /\/objects\/([^/]+)\/fields\/[^/]+\.field-meta\.xml$/;
+const OBJECT = /\/objects\/([^/]+)\/[^/]+\.object-meta\.xml$/;
+
+export const isSObjectFile = (path: string) =>
+	FIELD.test(path) || OBJECT.test(path);
+
+const tag = (xml: string, name: string) =>
+	new RegExp(`<${name}>\\s*([^<]*?)\\s*</${name}>`).exec(xml)?.[1];
+
+/** Objects and fields declared as source metadata. */
+export class SObjectIndex {
+	private readonly files = new Map<string, Source>();
+	/** Lower-case object name to the files that mention it. */
+	private readonly byObject = new Map<string, Set<string>>();
+
+	constructor(private model: WorkspaceModel) {}
+
+	get size() {
+		return this.files.size;
+	}
+
+	setModel(model: WorkspaceModel) {
+		this.model = model;
+	}
+
+	paths(): IterableIterator<string> {
+		return this.files.keys();
+	}
+
+	update(path: string, xml: string) {
+		const file = normalizePath(path);
+		this.remove(file);
+		const match = FIELD.exec(file) ?? OBJECT.exec(file);
+		if (!match) return;
+		const object = match[1];
+		let field: SObjectField | undefined;
+		if (FIELD.test(file)) {
+			const name = tag(xml, "fullName");
+			if (!name) return;
+			const referenceTo = tag(xml, "referenceTo");
+			const relationshipName = tag(xml, "relationshipName");
+			field = {
+				name,
+				type: tag(xml, "type") ?? "",
+				...(referenceTo ? { referenceTo } : {}),
+				...(relationshipName ? { relationshipName } : {}),
+				file,
+				offset: Math.max(0, xml.indexOf(name, xml.indexOf("<fullName>"))),
+			};
+		}
+		this.files.set(file, { object, ...(field ? { field } : {}) });
+		const key = object.toLowerCase();
+		const list = this.byObject.get(key);
+		if (list) list.add(file);
+		else this.byObject.set(key, new Set([file]));
+	}
+
+	remove(path: string): boolean {
+		const file = normalizePath(path);
+		const source = this.files.get(file);
+		if (!source) return false;
+		this.files.delete(file);
+		const key = source.object.toLowerCase();
+		const list = this.byObject.get(key);
+		list?.delete(file);
+		if (list?.size === 0) this.byObject.delete(key);
+		return true;
+	}
+
+	/** An object as code in `fromFile` can name it, or undefined if unknown. */
+	object(name: string, fromFile: string): SObjectView | undefined {
+		const from = this.model.projectOf(fromFile);
+		const wanted = name.toLowerCase();
+		const fields = new Map<string, SObjectField>();
+		let display: string | undefined;
+		const namespaces = new Map(
+			this.model.projects.map(({ namespace }) => [
+				namespace.toLowerCase(),
+				namespace,
+			]),
+		);
+		for (const namespace of namespaces.keys()) {
+			const own = namespace === (from?.namespace.toLowerCase() ?? "");
+			const prefix = namespace && !own ? `${namespace}__` : "";
+			// A managed field can extend an object it does not own, e.g. Account.
+			const names = new Set([wanted]);
+			if (prefix && wanted.startsWith(prefix))
+				names.add(wanted.slice(prefix.length));
+			for (const local of names) {
+				for (const file of this.byObject.get(local) ?? []) {
+					const project = this.model.projectOf(file);
+					if ((project?.namespace.toLowerCase() ?? "") !== namespace) continue;
+					const source = this.files.get(file);
+					if (!source) continue;
+					const custom = /__\w+$/.test(source.object);
+					// Unprefixed custom names belong to the asker's own namespace.
+					if (custom && prefix && local === wanted) continue;
+					display ??= custom ? prefix + source.object : source.object;
+					if (source.field)
+						fields.set(prefix + source.field.name.toLowerCase(), {
+							...source.field,
+							name: prefix + source.field.name,
+						});
+				}
+			}
+		}
+		return display === undefined ? undefined : { name: display, fields };
+	}
+
+	/** A field, also reached by relationship name (`Parent__r`). */
+	field(
+		object: string,
+		field: string,
+		fromFile: string,
+	): SObjectField | undefined {
+		const view = this.object(object, fromFile);
+		if (!view) return undefined;
+		const wanted = field.toLowerCase();
+		return (
+			view.fields.get(wanted) ??
+			(wanted.endsWith("__r")
+				? view.fields.get(`${wanted.slice(0, -1)}c`)
+				: undefined)
+		);
+	}
+
+	/** Apex type of a field access, for chained resolution. */
+	fieldType(
+		object: string,
+		field: string,
+		fromFile: string,
+	): string | undefined {
+		const found = this.field(object, field, fromFile);
+		if (!found) return undefined;
+		if (field.toLowerCase().endsWith("__r"))
+			return found.referenceTo ?? "SObject";
+		return APEX_TYPES[found.type.toLowerCase()] ?? "String";
+	}
+}
+
+const APEX_TYPES: Record<string, string> = {
+	checkbox: "Boolean",
+	currency: "Decimal",
+	date: "Date",
+	datetime: "Datetime",
+	lookup: "Id",
+	masterdetail: "Id",
+	metadatarelationship: "Id",
+	number: "Decimal",
+	percent: "Decimal",
+	summary: "Decimal",
+	time: "Time",
+	location: "Location",
+	formula: "Object",
+};
+
+/** TypeScript type of a field in JSON sent to a component. */
+export function fieldTypeScript(type: string): string {
+	switch (type.toLowerCase()) {
+		case "checkbox":
+			return "boolean";
+		case "currency":
+		case "number":
+		case "percent":
+		case "summary":
+			return "number";
+		case "location":
+			return "{ latitude: number; longitude: number }";
+		default:
+			return "string";
+	}
+}

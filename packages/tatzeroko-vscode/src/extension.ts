@@ -8,6 +8,15 @@ import {
 	TransportKind,
 } from "vscode-languageclient/node";
 
+/** The part of VS Code's TypeScript extension API used here. */
+type TypeScriptExtension = {
+	getAPI(
+		version: 0,
+	):
+		| { configurePlugin(pluginId: string, configuration: object): void }
+		| undefined;
+};
+
 let client: LanguageClient | undefined;
 let outputChannel: vscode.OutputChannel | undefined;
 
@@ -56,11 +65,17 @@ export async function activate(context: vscode.ExtensionContext) {
 			{ scheme: "file", language: "typescript" },
 			// By pattern, so this works without a Salesforce extension installed.
 			{ scheme: "file", pattern: "**/*.{cls,trigger}" },
+			{ scheme: "file", pattern: "**/lwc/*/*.html" },
+			{ scheme: "file", pattern: "**/*.field-meta.xml" },
 		],
 		initializationOptions: {
 			crossProjectApex: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<boolean>("experimental.crossProjectApex", false),
+			// TypeScript 7 runs no plugins, so the server navigates from scripts.
+			scriptNavigation: vscode.workspace
+				.getConfiguration("js/ts")
+				.get<boolean>("experimental.useTsgo", false),
 		},
 	};
 
@@ -71,52 +86,20 @@ export async function activate(context: vscode.ExtensionContext) {
 		clientOptions,
 	);
 
-	client.onNotification("tsserver/request", ([seq, command, args]) => {
-		void (async () => {
+	const typescript = vscode.extensions.getExtension<TypeScriptExtension>(
+		"vscode.typescript-language-features",
+	);
+	client.onNotification(
+		"tatzeroko/typings",
+		async (typings: { projects: ReadonlyArray<unknown> }) => {
 			try {
-				const isInternal = command.startsWith("_tatzeroko/");
-				if (isInternal) {
-					void Promise.resolve(
-						vscode.commands.executeCommand<{ body?: unknown } | undefined>(
-							"typescript.tsserverRequest",
-							command,
-							args,
-							{ isAsync: true, lowPriority: true },
-						),
-					).catch((error: unknown) => {
-						outputChannel?.appendLine(
-							`[tatzeroko] tsserver request error ${String(error)}`,
-						);
-					});
-					return;
-				}
-
-				const res = (
-					await withTimeout(
-						vscode.commands.executeCommand<{ body?: unknown } | undefined>(
-							"typescript.tsserverRequest",
-							command,
-							args,
-							{ isAsync: true, lowPriority: true },
-						),
-						5000,
-					)
-				)?.body;
-				client?.sendNotification("tsserver/response", [seq, res]);
+				const api = (await typescript?.activate())?.getAPI(0);
+				// VS Code repeats this whenever tsserver restarts.
+				api?.configurePlugin("@tatzeroko/typescript-plugin", typings);
 			} catch (error) {
-				outputChannel?.appendLine(
-					`[tatzeroko] tsserver request failed ${command}: ${String(error)}`,
-				);
-				client?.sendNotification("tsserver/response", [seq, undefined]);
+				outputChannel?.appendLine(`[tatzeroko] typings: ${String(error)}`);
 			}
-		})();
-	});
-
-	await vscode.extensions
-		.getExtension("vscode.typescript-language-features")
-		?.activate();
-	outputChannel?.appendLine(
-		"[tatzeroko] typescript-language-features activated",
+		},
 	);
 
 	client.start();
@@ -125,16 +108,4 @@ export async function activate(context: vscode.ExtensionContext) {
 export function deactivate() {
 	client?.stop();
 	outputChannel?.dispose();
-}
-
-async function withTimeout<T>(promise: PromiseLike<T>, timeoutMs: number) {
-	return await Promise.race([
-		promise,
-		new Promise<never>((_, reject) => {
-			setTimeout(
-				() => reject(new Error(`timeout after ${timeoutMs}ms`)),
-				timeoutMs,
-			);
-		}),
-	]);
 }

@@ -27,6 +27,16 @@ type FileEntry = {
 	readonly types: ReadonlyArray<IndexedType>;
 };
 
+/**
+ * Platform types that projects replace with test doubles. An unrelated package's
+ * double must not hide the real one.
+ */
+const PLATFORM_NAMES = new Set(
+	"apexclass apexpages approval auth blob cache callable comparable connectapi continuation crypto database datetime date decimal encodingutil event eventbus exception flow http httprequest httpresponse httpcalloutmock id iterable iterator json label limits list logginglevel map matcher math messaging metadata network organization page pagereference pattern profile queueable queueablecontext queryexception quiddity request restcontext schedulable schema search security set site sobject sobjecttype string system test time timezone trigger triggeroperation type url user userinfo uuid version".split(
+		" ",
+	),
+);
+
 const RANK: Record<Visibility, number> = { own: 0, declared: 1, undeclared: 2 };
 
 /** Incrementally maintained Apex declarations for one workspace. */
@@ -115,8 +125,9 @@ export class ApexIndex {
 		for (const candidate of this.byName.get(name) ?? []) {
 			if (!matches(candidate, parts, unit)) continue;
 			const visibility = this.visibilityOf(unit, candidate);
-			if (visibility !== undefined)
-				candidates.push({ ...candidate, visibility });
+			if (visibility === undefined) continue;
+			if (visibility === "undeclared" && PLATFORM_NAMES.has(parts[0])) continue;
+			candidates.push({ ...candidate, visibility });
 		}
 		if (candidates.length < 2) return candidates;
 		const best = Math.min(...candidates.map((c) => RANK[c.visibility]));

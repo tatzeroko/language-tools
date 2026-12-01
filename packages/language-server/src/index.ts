@@ -1,10 +1,12 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
+import type { Span } from "@tatzeroko/core";
 import {
 	createConnection,
 	DidChangeWatchedFilesNotification,
 	type InitializeParams,
 	type InitializeResult,
 	type Location,
+	type Position,
 	ProposedFeatures,
 	TextDocumentSyncKind,
 	TextDocuments,
@@ -15,14 +17,18 @@ import { WorkspaceService } from "./workspace-service";
 
 type Options = {
 	workspaceRoot?: string;
-	/** Answer "go to definition" in Apex for targets in other projects. */
+	/** Navigate from Apex to targets in other projects. */
 	crossProjectApex?: boolean;
+	/** The client has no TypeScript plugin, so answer in scripts as well. */
+	scriptNavigation?: boolean;
 };
 
 const WATCHED = [
 	"**/*.{cls,trigger}",
 	"**/sfdx-project.json",
 	"**/lwc/*/*.{js,ts,html}",
+	"**/objects/*/*.object-meta.xml",
+	"**/objects/*/fields/*.field-meta.xml",
 ];
 
 /** Starts the Tatzeroko language server. */
@@ -30,27 +36,25 @@ export const startServer = () => {
 	const connection = createConnection(ProposedFeatures.all);
 	const documents = new TextDocuments(TextDocument);
 	let service: WorkspaceService | undefined;
+	let options: Options = {};
 	let canWatch = false;
 
 	connection.onInitialize((params): InitializeResult => {
-		const options = (params.initializationOptions ?? {}) as Options;
+		options = (params.initializationOptions ?? {}) as Options;
 		canWatch =
 			params.capabilities.workspace?.didChangeWatchedFiles
 				?.dynamicRegistration === true;
 		service = new WorkspaceService({
 			roots: workspaceRoots(params, options),
-			onModulesChanged: () =>
-				connection.sendNotification("tsserver/request", [
-					0,
-					"_tatzeroko/reload",
-					[],
-				]),
+			onTypings: (projects) =>
+				void connection.sendNotification("tatzeroko/typings", { projects }),
 			log: (message) => connection.console.error(message),
 		});
 		return {
 			capabilities: {
 				textDocumentSync: TextDocumentSyncKind.Incremental,
-				definitionProvider: options.crossProjectApex === true,
+				definitionProvider: true,
+				referencesProvider: true,
 			},
 		};
 	});
@@ -86,31 +90,68 @@ export const startServer = () => {
 		if (file) service?.documentClosed(file);
 	});
 
-	connection.onDefinition(async ({ textDocument, position }) => {
-		const document = documents.get(textDocument.uri);
-		const file = toPath(textDocument.uri);
-		if (!service || !document || !file) return null;
-		const locations: Location[] = [];
-		for (const target of service.definitions(
-			file,
-			document.getText(),
-			document.offsetAt(position),
-		)) {
-			// Same-project answers belong to the Salesforce extension.
-			if (service.sameProject(file, target.file)) continue;
-			const text = await service.readText(target.file);
-			if (text === undefined) continue;
-			const uri = pathToFileURL(target.file).href;
-			const source = TextDocument.create(uri, "apex", 0, text);
-			locations.push({
+	const at = (uri: string, position: Position) => {
+		const document = documents.get(uri);
+		const file = toPath(uri);
+		return document && file
+			? { file, text: document.getText(), offset: document.offsetAt(position) }
+			: undefined;
+	};
+
+	const locations = async (spans: ReadonlyArray<Span>) => {
+		const out: Location[] = [];
+		const sources = new Map<string, TextDocument>();
+		for (const span of spans) {
+			const uri = pathToFileURL(span.file).href;
+			let source = sources.get(uri);
+			if (!source) {
+				const text = await service?.readText(span.file);
+				if (text === undefined) continue;
+				source = TextDocument.create(uri, "", 0, text);
+				sources.set(uri, source);
+			}
+			out.push({
 				uri,
 				range: {
-					start: source.positionAt(target.offset),
-					end: source.positionAt(target.offset + target.length),
+					start: source.positionAt(span.offset),
+					end: source.positionAt(span.offset + span.length),
 				},
 			});
 		}
-		return locations;
+		return out;
+	};
+
+	/**
+	 * Answers only what other extensions do not: Salesforce's Apex extension
+	 * covers Apex within a project, and the TypeScript plugin covers scripts.
+	 */
+	const isOurs = (from: string, span: Span) => {
+		if (/\.(js|ts)$/.test(from)) return options.scriptNavigation === true;
+		const isApex = /\.(cls|trigger)$/i;
+		if (!isApex.test(from) || !isApex.test(span.file)) return true;
+		return (
+			options.crossProjectApex === true &&
+			service?.sameProject(from, span.file) === false
+		);
+	};
+
+	connection.onDefinition(async ({ textDocument, position }) => {
+		const request = at(textDocument.uri, position);
+		if (!service || !request) return null;
+		const { file, text, offset } = request;
+		return locations(
+			service
+				.definitions(file, text, offset)
+				.filter((span) => isOurs(file, span)),
+		);
+	});
+
+	connection.onReferences(async ({ textDocument, position }) => {
+		const request = at(textDocument.uri, position);
+		if (!service || !request) return null;
+		const { file, text, offset } = request;
+		const spans = await service.references(file, text, offset);
+		return locations(spans.filter((span) => isOurs(file, span)));
 	});
 
 	documents.listen(connection);

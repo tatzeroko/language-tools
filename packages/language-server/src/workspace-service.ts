@@ -1,46 +1,40 @@
-import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import * as fs from "node:fs/promises";
-import * as path from "node:path";
 import {
-	type ApexDefinition,
-	ApexIndex,
-	findDefinitions,
-	type GeneratedFile,
 	generateTypings,
-	isApexFile,
 	isInside,
-	isLwcFile,
 	isRelevantPath,
 	normalizePath,
-	OUTPUT_DIRECTORY,
+	type ProjectTypings,
+	SemanticWorkspace,
+	type Span,
 	scanWorkspace,
-	WorkspaceModel,
 } from "@tatzeroko/core";
 
 export type ServiceOptions = {
 	readonly roots: ReadonlyArray<string>;
-	/** Called when modules appeared or disappeared, so tsserver must re-resolve. */
-	readonly onModulesChanged: () => void;
+	/** Called with the declarations of every project whenever any changed. */
+	readonly onTypings: (projects: ReadonlyArray<ProjectTypings>) => void;
 	readonly log?: (message: string) => void;
-	/** Wait after an edit before writing declarations. */
+	/** Wait after an edit before generating declarations. */
 	readonly delayMs?: number;
 };
 
-/** Keeps the Apex index and the generated declarations in step with a workspace. */
+const READ_CONCURRENCY = 32;
+
+/** Keeps a semantic workspace in step with files and editors. Never writes. */
 export class WorkspaceService {
-	private model = new WorkspaceModel([]);
-	private index = new ApexIndex(this.model);
-	private lwcFiles = new Set<string>();
+	private workspace = new SemanticWorkspace();
 	/** Unsaved editor text, which outranks the file on disk. */
 	private readonly open = new Map<string, string>();
-	private readonly written = new Map<string, string>();
+	private published = "";
 	private timer?: ReturnType<typeof setTimeout>;
 	private queue: Promise<void> = Promise.resolve();
 	private disposed = false;
 
 	constructor(private readonly options: ServiceOptions) {}
 
-	/** Scans and indexes everything, then writes declarations. */
+	/** Scans and indexes everything, then publishes declarations. */
 	initialize(): Promise<void> {
 		return this.enqueue(() => this.rescan());
 	}
@@ -52,34 +46,33 @@ export class WorkspaceService {
 
 	/** Resolves when all work queued so far is done. */
 	async idle() {
+		await this.queue;
 		if (this.timer) {
 			clearTimeout(this.timer);
 			this.timer = undefined;
-			void this.enqueue(() => this.write());
+			this.publish();
 		}
-		await this.queue;
 	}
 
-	documentChanged(file: string, text: string) {
-		const path = normalizePath(file);
-		if (!isApexFile(path)) return;
-		this.open.set(path, text);
-		this.index.update(path, text);
-		this.schedule();
+	documentChanged(path: string, text: string) {
+		const file = normalizePath(path);
+		if (!this.isRelevant(file)) return;
+		this.open.set(file, text);
+		if (this.workspace.update(file, text)) this.schedule();
 	}
 
-	documentClosed(file: string) {
-		const path = normalizePath(file);
-		if (!this.open.delete(path)) return;
-		void this.enqueue(() => this.refresh(path));
+	documentClosed(path: string) {
+		const file = normalizePath(path);
+		if (!this.open.delete(file)) return;
+		void this.enqueue(() => this.refresh(file));
 	}
 
-	filesChanged(files: ReadonlyArray<string>) {
-		const relevant = files
+	filesChanged(paths: ReadonlyArray<string>) {
+		const relevant = paths
 			.map(normalizePath)
 			.filter(
 				(file) =>
-					this.options.roots.some((root) => isRelevantPath(root, file)) ||
+					this.isRelevant(file) ||
 					this.knownBelow(file).length > 0 ||
 					this.hasProjectBelow(file),
 			);
@@ -89,21 +82,25 @@ export class WorkspaceService {
 				(file) =>
 					file.endsWith("/sfdx-project.json") || this.hasProjectBelow(file),
 			);
-			if (projectsChanged) {
-				await this.rescan();
-				return;
-			}
-			for (const file of relevant) await this.refresh(file);
+			if (projectsChanged) await this.rescan();
+			else for (const file of relevant) await this.refresh(file);
 		});
 	}
 
-	definitions(file: string, text: string, offset: number): ApexDefinition[] {
-		return findDefinitions(this.index, normalizePath(file), text, offset);
+	definitions(file: string, text: string, offset: number): Span[] {
+		return this.workspace.definitions(file, text, offset);
+	}
+
+	references(file: string, text: string, offset: number): Promise<Span[]> {
+		return this.workspace.references(file, text, offset, (path) =>
+			this.readText(path),
+		);
 	}
 
 	/** True when both files belong to the same Salesforce project. */
 	sameProject(a: string, b: string): boolean {
-		return this.model.projectOf(a) === this.model.projectOf(b);
+		const { model } = this.workspace;
+		return model.projectOf(a) === model.projectOf(b);
 	}
 
 	async readText(file: string): Promise<string | undefined> {
@@ -111,6 +108,10 @@ export class WorkspaceService {
 			this.open.get(file) ??
 			(await fs.readFile(file, "utf8").catch(() => undefined))
 		);
+	}
+
+	private isRelevant(file: string): boolean {
+		return this.options.roots.some((root) => isRelevantPath(root, file));
 	}
 
 	private enqueue(task: () => Promise<void>): Promise<void> {
@@ -129,116 +130,63 @@ export class WorkspaceService {
 		clearTimeout(this.timer);
 		this.timer = setTimeout(() => {
 			this.timer = undefined;
-			void this.enqueue(() => this.write());
+			void this.enqueue(async () => this.publish());
 		}, this.options.delayMs ?? 200);
 	}
 
 	private async rescan() {
 		const scan = await scanWorkspace(this.options.roots);
-		const index = new ApexIndex(scan.model);
-		for (const file of scan.apexFiles) {
-			const text = await this.readText(file);
-			if (text !== undefined) index.update(file, text);
+		const workspace = new SemanticWorkspace();
+		workspace.setModel(scan.model);
+		const files = [...scan.apexFiles, ...scan.lwcFiles, ...scan.sobjectFiles];
+		for (let i = 0; i < files.length; i += READ_CONCURRENCY) {
+			const batch = files.slice(i, i + READ_CONCURRENCY);
+			const texts = await Promise.all(batch.map((file) => this.readText(file)));
+			for (const [k, text] of texts.entries())
+				if (text !== undefined) workspace.update(batch[k], text);
 		}
-		for (const [file, text] of this.open) index.update(file, text);
-		this.model = scan.model;
-		this.index = index;
-		this.lwcFiles = new Set(scan.lwcFiles);
-		await this.write();
+		for (const [file, text] of this.open) workspace.update(file, text);
+		this.workspace = workspace;
+		this.publish();
 	}
 
 	private hasProjectBelow(folder: string): boolean {
-		return this.model.projects.some(({ root }) => isInside(root, folder));
+		return this.workspace.model.projects.some(({ root }) =>
+			isInside(root, folder),
+		);
 	}
 
 	/** Known files inside a folder. Editors report a deleted folder only once. */
 	private knownBelow(folder: string): string[] {
 		// Files have their own events, and this is a scan over every known path.
 		if (/\.\w+$/.test(folder)) return [];
-		return [...this.index.paths(), ...this.lwcFiles].filter((file) =>
-			isInside(file, folder),
-		);
+		return [...this.workspace.paths()].filter((file) => isInside(file, folder));
 	}
 
 	private async refresh(file: string) {
 		for (const known of this.knownBelow(file)) await this.refresh(known);
-		const exists = await fs.stat(file).then(
-			(stat) => stat.isFile(),
-			() => false,
-		);
-		if (isApexFile(file)) {
-			const text = exists ? await this.readText(file) : this.open.get(file);
-			if (text === undefined) this.index.remove(file);
-			else this.index.update(file, text);
-		} else if (isLwcFile(file)) {
-			if (exists) this.lwcFiles.add(file);
-			else this.lwcFiles.delete(file);
-		}
+		const text = await this.readText(file);
+		if (text === undefined) this.workspace.remove(file);
+		else this.workspace.update(file, text);
 		this.schedule();
 	}
 
-	private async write() {
-		const texts = new Map<string, string>();
-		// Only files with LWC-facing methods are read, through the generator.
-		const wanted = new Set<string>();
-		const input = {
-			model: this.model,
-			index: this.index,
-			lwcFiles: [...this.lwcFiles].sort(),
-			readText: (file: string) => {
-				wanted.add(file);
-				return texts.get(file) ?? "";
-			},
+	private publish() {
+		if (this.disposed) return;
+		const { model, apex: index, lwc, sobjects } = this.workspace;
+		const readText = (file: string) => {
+			try {
+				return this.open.get(file) ?? readFileSync(file, "utf8");
+			} catch {
+				return "";
+			}
 		};
-		for (const project of this.model.projects) generateTypings(input, project);
-		for (const file of wanted)
-			texts.set(file, (await this.readText(file)) ?? "");
-
-		let modulesChanged = false;
-		for (const project of this.model.projects) {
-			const files = generateTypings(input, project);
-			if (await this.writeProject(project.root, files)) modulesChanged = true;
-		}
-		if (modulesChanged) this.options.onModulesChanged();
-	}
-
-	private async writeProject(
-		root: string,
-		files: ReadonlyArray<GeneratedFile>,
-	): Promise<boolean> {
-		const out = `${root}/${OUTPUT_DIRECTORY}`;
-		// The project may be gone; writing would bring its folder back.
-		const manifest = `${root}/sfdx-project.json`;
-		if (!(await fs.stat(manifest).catch(() => undefined))) return false;
-		// A committed link could redirect our writes and deletions elsewhere.
-		for (const directory of [out, `${out}/types`, `${out}/types/apex`]) {
-			const existing = await fs.lstat(directory).catch(() => undefined);
-			if (existing && !existing.isDirectory()) return false;
-		}
-		let changed = await this.writeFile(`${out}/.gitignore`, "*\n");
-		for (const file of files)
-			changed = (await this.writeFile(file.path, file.content)) || changed;
-		const keep = new Set(files.map((file) => path.posix.basename(file.path)));
-		const apex = `${out}/types/apex`;
-		for (const name of await fs.readdir(apex).catch(() => [] as string[])) {
-			if (keep.has(name) || !/\.d\.ts(\.map)?$/.test(name)) continue;
-			await fs.rm(`${apex}/${name}`, { force: true });
-			this.written.delete(`${apex}/${name}`);
-			changed = true;
-		}
-		return changed;
-	}
-
-	/** Returns true when the file did not exist or is the module map. */
-	private async writeFile(file: string, content: string): Promise<boolean> {
-		if (this.written.get(file) === content) return false;
-		const before = await fs.readFile(file, "utf8").catch(() => undefined);
-		this.written.set(file, content);
-		if (before === content) return false;
-		await fs.mkdir(path.posix.dirname(file), { recursive: true });
-		const temporary = `${file}.${randomUUID()}.tmp`;
-		await fs.writeFile(temporary, content);
-		await fs.rename(temporary, file);
-		return before === undefined || file.endsWith("/tsconfig.json");
+		const projects = model.projects.map((project) =>
+			generateTypings({ model, index, lwc, sobjects, readText }, project),
+		);
+		const state = JSON.stringify(projects);
+		if (state === this.published) return;
+		this.published = state;
+		this.options.onTypings(projects);
 	}
 }

@@ -140,9 +140,8 @@ dist
 .sfdx
 .vim-force.com
 
-# Salesforce CLI local state (contains org ids) and generated Tatzeroko output
+# Salesforce CLI local state (contains org ids)
 .sf
-.tatzeroko
 *.vsix
 
 experiments/**/node_modules

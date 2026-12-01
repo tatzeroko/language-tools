@@ -1,0 +1,275 @@
+import { describe, expect, it } from "vitest";
+import {
+	generateTypings,
+	lwcImports,
+	lwcTags,
+	parseProject,
+	SemanticWorkspace,
+	type Span,
+	WorkspaceModel,
+} from "../src";
+
+const field = (name: string, type: string, extra = "") =>
+	`<CustomField><fullName>${name}</fullName><type>${type}</type>${extra}</CustomField>`;
+
+function workspace(extra: Record<string, string> = {}) {
+	const files: Record<string, string> = {
+		"/w/app/objects/Order__c/Order__c.object-meta.xml": "<CustomObject/>",
+		"/w/app/objects/Order__c/fields/Total__c.field-meta.xml": field(
+			"Total__c",
+			"Currency",
+		),
+		"/w/app/objects/Order__c/fields/Parent__c.field-meta.xml": field(
+			"Parent__c",
+			"Lookup",
+			"<referenceTo>Order__c</referenceTo><relationshipName>Kids</relationshipName>",
+		),
+		"/w/app/classes/Base.cls":
+			"public virtual class Base { @AuraEnabled public String id; public Base self() { return this; } public void run(Integer i) {} public void run() {} }",
+		"/w/app/classes/Svc.cls": `public class Svc extends Base {
+	public class Row { @AuraEnabled public Order__c order; @AuraEnabled public List<Row> kids; }
+	@AuraEnabled public Status state;
+	public enum Status { OPEN, DONE }
+	@AuraEnabled public static List<Row> load(Id orderId) { return null; }
+	@AuraEnabled public static Svc one() { return null; }
+}`,
+		"/w/app/classes/Use.cls": `public class Use {
+	private Map<String, List<Svc>> cache;
+	void go(Svc arg) {
+		Base base = new Svc();
+		base.self().run(1);
+		arg.self().run();
+		cache.get('a')[0].run(2);
+		for (Svc item : cache.get('b')) { item.run(); }
+		((Svc) thing).run(3);
+		Svc.load(null);
+		for (Order__c order : [SELECT Total__c FROM Order__c]) { Decimal d = order.Parent__r.Total__c; }
+		unknown.run();
+		String run = 'run';
+	}
+}`,
+		"/w/app/lwc/parent/parent.js":
+			'import load from "@salesforce/apex/Svc.load";\nimport TOTAL from "@salesforce/schema/Order__c.Total__c";\nimport { a } from "c/childItem";\nload();\n',
+		"/w/app/lwc/parent/parent.html":
+			"<template><c-child-item></c-child-item></template>",
+		"/w/app/lwc/childItem/childItem.js": "export const a = 1;",
+		...extra,
+	};
+	const ws = new SemanticWorkspace();
+	ws.setModel(
+		new WorkspaceModel([
+			parseProject(
+				"/w/sfdx-project.json",
+				'{"packageDirectories":[{"path":"app"}]}',
+			),
+			parseProject(
+				"/w/ns/sfdx-project.json",
+				'{"namespace":"ns","packageDirectories":[{"path":"src"}]}',
+			),
+		]),
+	);
+	for (const [file, text] of Object.entries(files)) ws.update(file, text);
+	const text = (file: string) => files[file];
+	const show = (spans: Span[]) =>
+		spans
+			.map(({ file, offset, length }) => {
+				const line = text(file).slice(0, offset).split("\n").length;
+				const name = text(file).slice(offset, offset + length);
+				return `${file.replace(/^.*\//, "")}:${line} ${name}`;
+			})
+			.sort();
+	const position = (file: string, needle: string, nth = 0) => {
+		let i = -1;
+		for (let k = 0; k <= nth; k++) i = text(file).indexOf(needle, i + 1);
+		if (i < 0) throw new Error(`no ${needle}`);
+		return i + 1;
+	};
+	return {
+		ws,
+		text,
+		define: (file: string, needle: string, nth = 0) =>
+			show(ws.definitions(file, text(file), position(file, needle, nth))),
+		references: async (file: string, needle: string, nth = 0) =>
+			show(
+				await ws.references(
+					file,
+					text(file),
+					position(file, needle, nth),
+					async (f) => text(f),
+				),
+			),
+	};
+}
+
+const USE = "/w/app/classes/Use.cls";
+const SVC = "/w/app/classes/Svc.cls";
+const BASE = "/w/app/classes/Base.cls";
+const PARENT = "/w/app/lwc/parent/parent";
+
+describe("expression resolution", () => {
+	const { define } = workspace();
+
+	it("follows locals, chains and overloads to inherited members", () => {
+		expect(define(USE, "run(1)")).toEqual(["Base.cls:1 run"]);
+		expect(define(USE, "run();")).toEqual(["Base.cls:1 run"]);
+		expect(define(USE, "self()", 1)).toEqual(["Base.cls:1 self"]);
+	});
+
+	it("follows collections, loops, casts and static calls", () => {
+		for (const needle of ["run(2)", "run(); }", "run(3)"])
+			expect(define(USE, needle)).toEqual(["Base.cls:1 run"]);
+		expect(define(USE, "load(null)")).toEqual(["Svc.cls:5 load"]);
+	});
+
+	it("follows relationships to field metadata", () => {
+		expect(define(USE, "Total__c;")).toEqual([
+			"Total__c.field-meta.xml:1 Total__c",
+		]);
+	});
+
+	it("gives nothing for unknown receivers and variables", () => {
+		expect(define(USE, "run();\n\t\tString")).toEqual([]);
+		expect(define(USE, "run = 'run'")).toEqual([]);
+	});
+
+	it("lets a local hide a type only after its own statement", () => {
+		const file = "/w/app/classes/Hide.cls";
+		const { define: find } = workspace({
+			[file]:
+				"class Hide { static Svc make() { return null; } void f() { Svc svc = Svc.one(); svc.run(); } }",
+		});
+		expect(find(file, "one()")).toEqual(["Svc.cls:6 one"]);
+		expect(find(file, "run()")).toEqual(["Base.cls:1 run"]);
+	});
+});
+
+describe("cross-language navigation", () => {
+	const { define, references } = workspace();
+
+	it("goes from scripts and templates to Apex, fields and components", () => {
+		expect(define(`${PARENT}.js`, "Svc.load")).toEqual(["Svc.cls:5 load"]);
+		expect(define(`${PARENT}.js`, "load();")).toEqual(["Svc.cls:5 load"]);
+		expect(define(`${PARENT}.js`, "Order__c.T")).toEqual([
+			"Total__c.field-meta.xml:1 Total__c",
+		]);
+		expect(define(`${PARENT}.js`, "c/childItem")).toEqual(["childItem.js:1 "]);
+		expect(define(`${PARENT}.html`, "c-child")).toEqual(["childItem.js:1 "]);
+	});
+
+	it("finds uses of an Apex method in Apex and components", async () => {
+		expect(await references(SVC, "load(")).toEqual([
+			"Use.cls:10 load",
+			"parent.js:1 @salesforce/apex/Svc.load",
+		]);
+	});
+
+	it("finds typed uses only, leaving out same-named variables", async () => {
+		expect(await references(BASE, "run(Integer")).toEqual([
+			"Use.cls:5 run",
+			"Use.cls:6 run",
+			"Use.cls:7 run",
+			"Use.cls:8 run",
+			"Use.cls:9 run",
+		]);
+	});
+
+	it("finds uses of fields and components", async () => {
+		expect(
+			await references(
+				"/w/app/objects/Order__c/fields/Total__c.field-meta.xml",
+				"Total__c",
+			),
+		).toEqual([
+			"Use.cls:11 Total__c",
+			"parent.js:2 @salesforce/schema/Order__c.Total__c",
+		]);
+		expect(await references(`${PARENT}.html`, "c-child")).toEqual([
+			"parent.html:1 c-child-item",
+			"parent.js:3 c/childItem",
+		]);
+	});
+});
+
+describe("generated declarations", () => {
+	it("types wrapper classes, inheritance, enums and objects, with maps", () => {
+		const { ws, text } = workspace();
+		const typings = generateTypings(
+			{
+				model: ws.model,
+				index: ws.apex,
+				sobjects: ws.sobjects,
+				lwc: ws.lwc,
+				readText: text,
+			},
+			ws.model.projects.find(({ root }) => root === "/w") as never,
+		);
+		const shapes = typings.files["/w/.tatzeroko-virtual/shapes.d.ts"];
+		expect(shapes).toContain("order: _.Order__c;");
+		expect(shapes).toContain("kids: _.Svc_Row[];");
+		expect(shapes).toContain('state: "OPEN" | "DONE";');
+		expect(shapes).toMatch(/interface Svc \{\n\tstate: .*\n\tid: string;/);
+		expect(shapes).toContain("Total__c?: number;");
+		expect(shapes).toContain("Parent__r?: _.Order__c;");
+		const map = JSON.parse(
+			typings.files["/w/.tatzeroko-virtual/shapes.d.ts.map"],
+		);
+		expect(map.sources).toContain(
+			"../app/objects/Order__c/fields/Total__c.field-meta.xml",
+		);
+		expect(typings.modules["@salesforce/apex/Svc.load"]).toBe(
+			"/w/.tatzeroko-virtual/apex/Svc.load.d.ts",
+		);
+	});
+});
+
+describe("SObject namespaces", () => {
+	const { ws } = workspace({
+		"/w/ns/src/objects/Thing__c/fields/A__c.field-meta.xml": field(
+			"A__c",
+			"Text",
+		),
+		"/w/ns/src/objects/Account/fields/Extra__c.field-meta.xml": field(
+			"Extra__c",
+			"Checkbox",
+		),
+	});
+
+	it("prefixes managed names outside their namespace only", () => {
+		const outside = "/w/app/x.cls";
+		const inside = "/w/ns/src/x.cls";
+		const has = (object: string, name: string, from: string) =>
+			ws.sobjects.field(object, name, from) !== undefined;
+		expect(has("Thing__c", "A__c", inside)).toBe(true);
+		expect(has("ns__Thing__c", "ns__A__c", outside)).toBe(true);
+		expect(has("Thing__c", "A__c", outside)).toBe(false);
+		expect(has("Account", "ns__Extra__c", outside)).toBe(true);
+		expect(has("Account", "Extra__c", inside)).toBe(true);
+	});
+});
+
+describe("component facts", () => {
+	it("ignores comments, strings and regular expressions", () => {
+		const text = `// import x from "c/no";
+/* import y from "c/no2" */
+const s = 'import z from "c/no3"'; const r = /"/; import a, { b } from "c/one";
+export { c } from 'c/two'; import "c/three"; const d = import("c/four");`;
+		const found = lwcImports(text);
+		expect(found.map((i) => i.module)).toEqual([
+			"c/one",
+			"c/two",
+			"c/three",
+			"c/four",
+		]);
+		expect(found[0].local).toBe("a");
+		for (const { module, offset } of found)
+			expect(text.slice(offset, offset + module.length)).toBe(module);
+	});
+
+	it("reads custom tags, not commented or base ones", () => {
+		expect(
+			lwcTags(
+				"<!-- <c-no></c-no> --><lightning-card><c-a-b-item></c-a-b-item></lightning-card>",
+			).map((t) => t.module),
+		).toEqual(["c/aBItem"]);
+	});
+});

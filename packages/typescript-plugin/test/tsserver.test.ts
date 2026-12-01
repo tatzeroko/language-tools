@@ -104,50 +104,90 @@ describe("plugin in tsserver", () => {
 		fs.rmSync(root, { recursive: true, force: true });
 	});
 
-	const generate = () => {
-		write(
-			"w/.tatzeroko/types/apex/Ctl.find.d.ts",
-			"export default function find(params: { q: string }): Promise<number>;\n",
-		);
-		write(
-			"w/.tatzeroko/tsconfig.json",
-			'{"compilerOptions":{"paths":{"@salesforce/apex/*":["./types/apex/*"],"c/btn":["../more/lwc/btn/btn"]}}}',
-		);
-	};
 	const source =
 		'import find from "@salesforce/apex/Ctl.find";\nimport { a } from "c/btn";\nfind({ q: 1 });\na;\n';
 
-	it("resolves Apex over sfdx stubs, and components outside the config folder", async () => {
-		generate();
-		write("w/more/lwc/btn/btn.js", "export const a = 1;");
-		const file = write("w/app/lwc/main/main.js", source);
-		server.send("open", { file });
-		expect(await errors(file)).toEqual([2322]);
-		const { body } = await server.ask("definition", {
-			file,
-			line: 4,
-			offset: 1,
+	const push = (type: string, extra: Record<string, string> = {}) => {
+		const w = at("w").replace(/\\/g, "/");
+		const file = `${w}/.tatzeroko-virtual/apex/Ctl.find.d.ts`;
+		return server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: {
+				projects: [
+					{
+						root: w,
+						modules: {
+							"@salesforce/apex/Ctl.find": file,
+							"c/btn": `${w}/more/lwc/btn/btn.js`,
+							...extra,
+						},
+						files: {
+							[file]: `export default function find(params: { q: ${type} }): Promise<number>;\n//# sourceMappingURL=Ctl.find.d.ts.map\n`,
+							[`${file}.map`]: JSON.stringify({
+								version: 3,
+								file: "Ctl.find.d.ts",
+								sources: ["../../Ctl.cls"],
+								names: [],
+								// Column 24 of the declaration to line 2, column 15.
+								mappings: "wBACeA,I".replace("A,I", ",IAAI"),
+							}),
+						},
+					},
+				],
+			},
 		});
-		expect(body[0].file).toMatch(/more\/lwc\/btn\/btn\.js$/);
-	}, 20000);
+	};
 
-	it("picks up modules generated after the file was opened", async () => {
+	const open = () => {
+		write("w/more/lwc/btn/btn.js", "export const a = 1;");
+		write("w/Ctl.cls", "class Ctl {\n  static void find() {}\n}\n");
 		const file = write("w/app/lwc/main/main.js", source);
 		server.send("open", { file });
+		return file;
+	};
+	const definition = async (file: string, line: number) =>
+		(await server.ask("definition", { file, line, offset: 1 })).body.map(
+			(d: { file: string; start: { line: number; offset: number } }) =>
+				`${path.basename(d.file)}:${d.start.line}:${d.start.offset}`,
+		);
+
+	it("resolves pushed modules over sfdx stubs, without files on disk", async () => {
+		const file = open();
 		expect(UNRESOLVED).toContain((await errors(file))[0]);
-		generate();
-		write("w/more/lwc/btn/btn.js", "export const a = 1;");
-		const reply = await server.ask("_tatzeroko/reload", {});
-		expect(reply.success).toBe(true);
+		await push("string");
 		expect(await errors(file)).toEqual([2322]);
-	}, 20000);
+		expect(await definition(file, 3)).toEqual(["Ctl.cls:2:16"]);
+		expect(await definition(file, 4)).toEqual(["btn.js:1:14"]);
+		expect(fs.existsSync(at("w/.tatzeroko-virtual"))).toBe(false);
+	}, 30000);
+
+	it("applies type changes and later modules to open files", async () => {
+		const file = open();
+		await push("string");
+		expect(await errors(file)).toEqual([2322]);
+		await push("number");
+		expect(await errors(file)).toEqual([]);
+		const other = write(
+			"w/app/lwc/other/other.js",
+			'import { b } from "c/late"; b;',
+		);
+		write("w/more/lwc/late/late.js", "export const b = 1;");
+		server.send("open", { file: other });
+		expect(UNRESOLVED).toContain((await errors(other))[0]);
+		const late = `${at("w").replace(/\\/g, "/")}/more/lwc/late/late.js`;
+		await push("number", { "c/late": late });
+		expect(await errors(other)).toEqual([]);
+	}, 30000);
+
+	it("uses a configuration sent before any project exists", async () => {
+		await push("string");
+		expect(await errors(open())).toEqual([2322]);
+	}, 30000);
 
 	it("leaves files outside Salesforce projects alone", async () => {
-		const file = write(
-			"other/a.ts",
-			'import "c/btn-missing"; import x from "c/y"; x;\n',
-		);
+		await push("string");
+		const file = write("other/a.ts", 'import { a } from "c/btn"; a;\n');
 		server.send("open", { file });
 		expect(UNRESOLVED).toContain((await errors(file))[0]);
-	}, 20000);
+	}, 30000);
 });
