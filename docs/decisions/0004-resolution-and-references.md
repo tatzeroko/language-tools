@@ -103,3 +103,30 @@ not read one by one this time. Families are weakly supported: 751 of 1,001 of th
 not judge, so overridable members rest mostly on unit tests.
 
 Types: NPSP 17,341 of 17,430 agree and 2 differ, both the checker's error; NebulaLogger 6,325 of 6,344 and none differ.
+
+## Execution as the judge (`experiments/oracle/runtime.mjs`)
+
+The checker cannot judge most polymorphic calls, and Salesforce's own server was no help: it returns the first
+overload, or a variable or class instead of a member. A traced test run can: Glade reports each executed statement and
+the declaration each call entered, so what ran is compared with what we resolved, without changing the source.
+
+| | Test classes | Distinct call sites | Agree | Through an override | Wrong | Unresolved |
+|---|---|---|---|---|---|---|
+| fflib | 10 | 1,251 | 1,136 | 115 | 0 | 0 |
+| apex-recipes | 61 | 790 | 765 | 25 | 0 | 0 |
+| NebulaLogger | 73 | 14,180 | 13,783 | 339 | 0 | 58 |
+| NPSP | 40 | 4,111 | 3,638 | 472 | 0 | 1 |
+
+"Agree" includes 489 uses we marked uncertain whose candidates contained the method that ran. Breaking overload choice
+or override families in a copy gave 115 wrong each, so the judge can fail. The NebulaLogger rows were all calls through
+platform interfaces such as `System.Callable`; those are now listed as possible uses. The NPSP one was a loop variable
+lost in `for (T x : new Set<T>{...})`, now fixed. Not covered: code no test runs, properties (not traced), triggers,
+and whether Glade dispatches exactly as Salesforce does.
+
+Crossing the earlier unconfirmed uses with executed sites: in fflib 37 of 42 ran into the method we named, the rest
+were not executed; in apex-recipes the remaining ones are properties.
+
+## Intentional `any`
+
+Result values whose Apex type we cannot map (interfaces, platform classes), the index signature of records, and fields
+of objects only known by name are `any`. `unknown` there made valid code fail (see decision 2). Parameters use `unknown`.
