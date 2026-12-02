@@ -147,7 +147,9 @@ export const startServer = () => {
 	 * covers Apex within a project, and the TypeScript plugin covers scripts.
 	 */
 	const isOurs = (from: string, span: Span) => {
-		if (/\.(js|ts)$/.test(from)) return options.scriptNavigation === true;
+		// TypeScript answers in scripts, but never with places in templates.
+		if (/\.(js|ts)$/.test(from))
+			return options.scriptNavigation === true || span.file.endsWith(".html");
 		const isApex = /\.(cls|trigger)$/i;
 		if (!isApex.test(from) || !isApex.test(span.file)) return true;
 		return (

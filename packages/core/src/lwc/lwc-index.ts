@@ -1,10 +1,19 @@
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { normalizePath } from "../workspace/paths";
-import { type LwcImport, type LwcTag, lwcImports, lwcTags } from "./facts";
+import {
+	type LwcApi,
+	type LwcImport,
+	type LwcTag,
+	lwcApi,
+	lwcImports,
+	lwcTags,
+} from "./facts";
 
 type Entry = {
 	readonly imports: ReadonlyArray<LwcImport>;
 	readonly tags: ReadonlyArray<LwcTag>;
+	/** Public members, for a component's own script. */
+	readonly api: ReadonlyArray<LwcApi>;
 };
 
 /** Imports and template tags of the workspace's components. */
@@ -33,6 +42,7 @@ export class LwcIndex {
 		this.files.set(file, {
 			imports: html ? [] : lwcImports(text),
 			tags: html ? lwcTags(text) : [],
+			api: !html && isComponentScript(file) ? lwcApi(text) : [],
 		});
 		return isNew;
 	}
@@ -43,6 +53,12 @@ export class LwcIndex {
 
 	entry(path: string): Entry | undefined {
 		return this.files.get(normalizePath(path));
+	}
+
+	/** Templates and their tags, for every template of the workspace. */
+	*templates(): Generator<[string, ReadonlyArray<LwcTag>]> {
+		for (const [file, { tags }] of this.files)
+			if (tags.length > 0) yield [file, tags];
 	}
 
 	/** Component modules a project can import, with their script files. */
@@ -80,3 +96,7 @@ export class LwcIndex {
 		return out;
 	}
 }
+
+/** `lwc/name/name.js`: the script that defines a component's class. */
+export const isComponentScript = (file: string) =>
+	/\/lwc\/([^/]+)\/\1\.(?:js|ts)$/.test(file);

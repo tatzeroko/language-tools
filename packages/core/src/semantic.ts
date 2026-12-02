@@ -1,7 +1,7 @@
 import type { ApexMember } from "./apex/facts";
 import { ApexIndex, type IndexedType, platformName } from "./index/apex-index";
 import { type ApexReference, FileResolver } from "./index/infer";
-import { type LwcImport, lwcImports } from "./lwc/facts";
+import { type LwcImport, lwcImports, propertyOfAttribute } from "./lwc/facts";
 import { LwcIndex } from "./lwc/lwc-index";
 import { LinkIndex } from "./metadata/link-index";
 import { metadataKind } from "./metadata/links";
@@ -71,6 +71,13 @@ type Symbol_ =
 			readonly member: ApexMember;
 	  }
 	| { readonly kind: "component"; readonly file: string }
+	| {
+			readonly kind: "api";
+			readonly span: Span;
+			readonly name: string;
+			/** The component's script. */
+			readonly component: string;
+	  }
 	| { readonly kind: "field"; readonly span: Span; readonly name: string };
 
 /** Everything known about a workspace, and questions across its languages. */
@@ -164,6 +171,7 @@ export class SemanticWorkspace {
 		const [symbol] = symbols;
 		if (symbol.kind === "named")
 			return this.namedReferences(symbols, file, text, readText);
+		if (symbol.kind === "api") return this.apiReferences(symbol);
 		const references: Reference[] = this.lwcUses(symbols).map((span) => ({
 			...span,
 			certain: true,
@@ -281,6 +289,52 @@ export class SemanticWorkspace {
 	}
 
 	/** Components of each project, listed once per question. */
+	/** The `@api` member an attribute of a component's tag sets. */
+	private apiOf(
+		module: string,
+		attribute: string,
+		project: SalesforceProject,
+	): Symbol_[] {
+		const property = propertyOfAttribute(attribute);
+		const component = this.lwc.components(project).get(module);
+		if (property === undefined || component === undefined) return [];
+		return (this.lwc.entry(component)?.api ?? [])
+			.filter((api) => api.name === property)
+			.map((api) => ({
+				kind: "api",
+				span: { file: component, offset: api.offset, length: api.length },
+				name: api.name,
+				component,
+			}));
+	}
+
+	/**
+	 * Attributes that set an `@api` member, in every template that uses the
+	 * component. Never complete: scripts and tests may set it too, and a spread
+	 * may set it without naming it, which is undecided.
+	 */
+	private apiReferences(
+		symbol: Extract<Symbol_, { kind: "api" }>,
+	): ReferenceReport {
+		const references: Reference[] = [];
+		const undecided: Span[] = [];
+		const components = this.componentsByProject();
+		for (const [file, tags] of this.lwc.templates()) {
+			const project = this.model.projectOf(file);
+			if (!project) continue;
+			for (const tag of tags) {
+				if (components(project).get(tag.module) !== symbol.component) continue;
+				for (const { name, offset } of tag.attributes) {
+					const span = { file, offset, length: name.length };
+					if (propertyOfAttribute(name) === symbol.name)
+						references.push({ ...span, certain: true, relation: "direct" });
+					else if (name === "lwc:spread") undecided.push(span);
+				}
+			}
+		}
+		return { references, undecided, complete: false };
+	}
+
 	private componentsByProject() {
 		const known = new Map<SalesforceProject, ReadonlyMap<string, string>>();
 		return (project: SalesforceProject) => {
@@ -544,8 +598,22 @@ export class SemanticWorkspace {
 		const { imports = [], tags = [] } = index.entry(file) ?? {};
 		const within = (at: { offset: number }, length: number) =>
 			at.offset <= offset && offset <= at.offset + length;
-		for (const tag of tags)
+		for (const tag of tags) {
 			if (within(tag, tag.length)) return this.module(tag.module, project);
+			for (const attribute of tag.attributes)
+				if (within(attribute, attribute.name.length))
+					return this.apiOf(tag.module, attribute.name, project);
+		}
+		const api = index.entry(file)?.api.find((a) => within(a, a.length));
+		if (api)
+			return [
+				{
+					kind: "api",
+					span: { file, offset: api.offset, length: api.length },
+					name: api.name,
+					component: file,
+				},
+			];
 		const found = importAt(imports, text, offset);
 		return found ? this.module(found.module, project) : [];
 	}
@@ -698,6 +766,7 @@ function spanOf(symbol: Symbol_): Span {
 		case "component":
 			return { file: symbol.file, offset: 0, length: 0 };
 		case "field":
+		case "api":
 			return symbol.span;
 		case "named": {
 			const { file, offset, length } = symbol.definition;
@@ -710,7 +779,9 @@ const nameOf = (symbol: Symbol_): string => {
 	if (symbol.kind === "type") return symbol.owner.type.name;
 	if (symbol.kind === "member") return symbol.member.name;
 	if (symbol.kind === "named") return symbol.definition.name;
-	return symbol.kind === "field" ? symbol.name : symbol.file;
+	return symbol.kind === "field" || symbol.kind === "api"
+		? symbol.name
+		: symbol.file;
 };
 
 function keyOf(symbol: Symbol_): string {

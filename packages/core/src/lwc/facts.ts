@@ -11,6 +11,22 @@ export type LwcTag = {
 	readonly module: string;
 	readonly offset: number;
 	readonly length: number;
+	/** Attributes written in the start tag, in order. */
+	readonly attributes: ReadonlyArray<LwcAttribute>;
+};
+
+export type LwcAttribute = {
+	/** As written, e.g. `record-id` or `lwc:spread`. */
+	readonly name: string;
+	readonly offset: number;
+};
+
+/** A public property or method of a component, declared with `@api`. */
+export type LwcApi = {
+	readonly name: string;
+	/** Offset of the name. */
+	readonly offset: number;
+	readonly length: number;
 };
 
 /**
@@ -47,7 +63,83 @@ export function lwcTags(html: string): LwcTag[] {
 			module: `${namespace}/${name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())}`,
 			offset: match.index + 1,
 			length: match[0].length - 1,
+			attributes: attributesFrom(text, match.index + match[0].length),
 		});
+	}
+	return out;
+}
+
+/**
+ * Attributes of a start tag, from the end of its name to `>`. Tolerates a
+ * tag that is still being typed: it stops at the end of the text.
+ */
+function attributesFrom(text: string, from: number): LwcAttribute[] {
+	const out: LwcAttribute[] = [];
+	const pattern =
+		/\s*([^\s"'>/=]+)(?:\s*=\s*(?:"[^"]*"?|'[^']*'?|[^\s>]+))?|\s*\/(?!>)/y;
+	pattern.lastIndex = from;
+	for (
+		let m = pattern.exec(text);
+		m !== null && m[0] !== "";
+		m = pattern.exec(text)
+	) {
+		if (m[1]) out.push({ name: m[1], offset: m.index + m[0].indexOf(m[1]) });
+		if (pattern.lastIndex >= text.length) break;
+	}
+	return out;
+}
+
+/** The property an attribute sets: `record-id` sets `recordId`. */
+export const propertyOfAttribute = (name: string): string | undefined =>
+	/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name) && !GLOBAL_ATTRIBUTE.test(name)
+		? name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+		: undefined;
+
+/** HTML's own attributes, events and data attributes, which no `@api` sets. */
+const GLOBAL_ATTRIBUTE =
+	/^(?:class|style|slot|key|id|title|role|lang|dir|hidden|tabindex|accesskey|draggable|part|is|on[a-z]+|data-.*|aria-.*)$/;
+
+/**
+ * `@api` members of a component script. Comments and the contents of strings
+ * are ignored; whether the class is the component is not checked.
+ */
+export function lwcApi(text: string): LwcApi[] {
+	const code = blankStrings(blankComments(text));
+	const out: LwcApi[] = [];
+	for (const m of code.matchAll(
+		/@api\s+(?:(?:static|async)\s+)*(?:(?:get|set)\s+)?\*?\s*([A-Za-z_$][\w$]*)/g,
+	)) {
+		const name = m[1];
+		out.push({
+			name,
+			offset: m.index + m[0].length - name.length,
+			length: name.length,
+		});
+	}
+	return out;
+}
+
+/** Replaces the contents of strings with spaces, keeping offsets. */
+function blankStrings(text: string): string {
+	let out = "";
+	let i = 0;
+	while (i < text.length) {
+		const quote = text[i];
+		if (quote !== '"' && quote !== "'" && quote !== "`") {
+			out += quote;
+			i++;
+			continue;
+		}
+		let j = i + 1;
+		while (j < text.length && text[j] !== quote) {
+			if (text[j] === "\\") j++;
+			else if (text[j] === "\n" && quote !== "`") break;
+			j++;
+		}
+		const end = Math.min(j, text.length);
+		out += quote + text.slice(i + 1, end).replace(/[^\n]/g, " ");
+		if (j < text.length && text[j] === quote) out += quote;
+		i = j < text.length && text[j] === quote ? j + 1 : end;
 	}
 	return out;
 }
