@@ -71,7 +71,7 @@ Uninstall/rollback: set `enabled` to false and reload, or uninstall the extensio
 
 ## 6. Test matrix
 
-Record for each: PASS / FAIL / N/A, what you saw, and the log lines. Use a real P360 class pair where `A` calls a method of `B` in the same nested project, plus a class in a second nested project and one in the root project.
+Record for each: PASS / FAIL / N/A, what you saw, and the log lines. Use a real class pair where `A` calls a method of `B` in the same nested project, plus a class in a second nested project and one in the root project.
 
 | # | Area | Steps | Expected | Result |
 |---|---|---|---|---|

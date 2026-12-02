@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { discoverProjects } from "../src/discovery.ts";
 import { encodeBatch, readOwnedWorkspaceFiles } from "../src/workspace-load.ts";
 
-const ws = path.resolve(import.meta.dirname, "..", "fixtures", "p360-like");
+const ws = path.resolve(import.meta.dirname, "..", "fixtures", "multi-project");
 const projects = discoverProjects(ws);
 const must = <T>(v: T | undefined): T => {
 	if (v === undefined) throw new Error("fixture project missing");

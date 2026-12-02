@@ -1,5 +1,5 @@
 {
 	"packageDirectories": [{ "path": "force-app", "default": true }],
-	"namespace": "p360",
+	"namespace": "outer",
 	"sourceApiVersion": "66.0"
 }

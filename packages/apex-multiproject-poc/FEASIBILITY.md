@@ -73,7 +73,7 @@ Root-indexing criterion: the root's load contains only its own files (`test/work
 **Real projects [Confirmed counts, `scripts/real-project.ts`]:** apex-recipes 2,470 diagnostics in 126/142 files; fflib 3,636 in 31/31. Standard-library path or workspace ingestion did not change counts. Classification by top messages (counts from the top-8 tables):
 - *Suspected server defects / standard-library resolution* — "Unable to resolve receiver type for field access: Assert|Id|request|Account" (466+46+22 in recipes; 113+47 in fflib), "Expression cannot be assigned" (382; 157), "Ambiguous method signature: valueOf|get|crud|selectField" (48+30+29; 50+86), "Variable does not exist: Name|Id" (25; 90+49). These are valid, compiling projects, so none are genuine code errors.
 - *Missing Salesforce metadata/annotation support* — "Unknown annotation: NamespaceAccessible" (495 in fflib).
-- *Syntax errors:* none observed in these projects. *Missing installed-package dependencies:* not separable; **[Untested]** (no real P360).
+- *Syntax errors:* none observed in these projects. *Missing installed-package dependencies:* not separable; **[Untested]** (no real multi-project monorepo).
 - Conclusion: the engine's diagnostics are not trustworthy on real projects; do not surface them by default.
 
 ## A6. Lifecycle and recovery
@@ -87,7 +87,7 @@ Root-indexing criterion: the root's load contains only its own files (`test/work
 
 ## A7. Real-project compatibility
 
-Real P360 inaccessible. Substitute: apex-recipes (142 files) + fflib (31 files) as nested project, read-only copies under `.cache/real-ws`. Navigation (definition/completion) works well; diagnostics do not (A5). Cold per-server definitions: 62 s and 84 s to diagnose all files (bulk pulls, not interactive latency).
+A real multi-project monorepo was inaccessible. Substitute: apex-recipes (142 files) + fflib (31 files) as nested project, read-only copies under `.cache/real-ws`. Navigation (definition/completion) works well; diagnostics do not (A5). Cold per-server definitions: 62 s and 84 s to diagnose all files (bulk pulls, not interactive latency).
 
 ## A8. Jorje evaluation (legacy Java server)
 
@@ -140,7 +140,7 @@ Method: RSS from `/proc/<pid>/status` `VmRSS`, PSS from `/proc/<pid>/smaps_rollu
 3. Memory ≈1.3 GB per server limits project count.
 4. Duplicate providers with Salesforce's official extension cannot be prevented for nested files (A9).
 5. Experimental, pre-release upstream; pinned nightly; tied to dev mode (see section 3 below).
-6. Real P360 not tested; Jorje not functionally verified; official extension coexistence not run (Marketplace blocked); tsgo not run.
+6. A real multi-project monorepo was not tested; Jorje not functionally verified; official extension coexistence not run (Marketplace blocked); tsgo not run.
 
 ## A13. Recommended production architecture
 
@@ -194,13 +194,13 @@ Pinned artifact: tag `v0.11.85-nightly.20261122`, asset `apex-language-server-ex
 - The costs are memory (~1.35 GB per server) and a pre-release dependency whose full feature set is gated behind a development mode.
 
 Caveats:
-- The fixture is synthetic. Real P360 was not available.
+- The fixture is synthetic. A real multi-project monorepo was not available.
 - Jorje was not exercised.
 - The upstream project describes itself as experimental.
 
 ## 2. Measured evidence
 
-All numbers come from `node scripts/poc.ts` against the synthetic `fixtures/p360-like` (root project `p360` plus nested project `packages/nested`). Raw output is in `.cache/poc-results-development.json`. The results are from one Linux dev container, Node 26, and are not benchmarks.
+All numbers come from `node scripts/poc.ts` against the synthetic `fixtures/multi-project` (root project `outer` plus nested project `packages/nested`). Raw output is in `.cache/poc-results-development.json`. The results are from one Linux dev container, Node 26, and are not benchmarks.
 
 | Check | Result |
 |---|---|
@@ -300,7 +300,7 @@ Findings:
 
 ## 9c. Real projects (priority 2)
 
-- **Real P360 was not accessible** (filesystem search and `gh repo list` found nothing). It is untested. Read-only substitutes: `forcedotcom/apex-recipes` (142 files) as root and `apex-enterprise-patterns/fflib-apex-common` (31 files) as a nested project. Neither source clone was modified. The workspace is in gitignored `.cache/`.
+- **A real multi-project monorepo was not accessible** (filesystem search and `gh repo list` found nothing). It is untested. Read-only substitutes: `forcedotcom/apex-recipes` (142 files) as root and `apex-enterprise-patterns/fflib-apex-common` (31 files) as a nested project. Neither source clone was modified. The workspace is in gitignored `.cache/`.
 - Definitions landed on the called class in the same project: 8/8 and 3/3. Zero definitions resolved outside their project. Completion after `Class.` offered the called method in 8/8 and 3/3 first requests.
 - Isolation probe: an in-memory `ForeignClass __probe = 1;` produced "Illegal assignment ... to <ForeignClass>" in both directions, so neither project resolves the other's classes. Neither server received a foreign document.
 - An earlier "foreign names in diagnostics" failure was a harness artefact: the substring match hit short generic class names. With word-boundary matching there are 0 hits. The harness also decoded URIs wrongly for paths with spaces; both are fixed.
@@ -335,7 +335,7 @@ All checks in `scripts/lifecycle.ts` passed:
 
 1. Completion defect (needs a decision on the resync mitigation or an upstream report).
 2. Diagnostics reliability: false-clean, debounce and noise. Retest with the ingestion protocol.
-3. Real P360 not tested (size, namespace, SObject metadata).
+3. A real multi-project monorepo was not tested (size, namespace, SObject metadata).
 4. No document replay on restart and no ingestion protocol.
 5. Memory of ~1.35 GB per server and slow diagnostics sweeps.
 6. Cancellation unverified. The server is experimental and dev-mode gated.
@@ -352,12 +352,12 @@ Not confirmed: the production extension, the Salesforce monorepo and git history
 | `npx @biomejs/biome@2.3.9 check` | no warnings |
 | `node scripts/poc.ts` | all checks passed, with a freshly downloaded and hash-verified server |
 | `node scripts/lifecycle.ts` | all checks passed |
-| `node scripts/real-project.ts` | all checks passed (apex-recipes + fflib; P360 not accessible) |
+| `node scripts/real-project.ts` | all checks passed (apex-recipes + fflib; private monorepo not accessible) |
 | `git status` | only `?? packages/apex-multiproject-poc/` |
 
 ## 11. Limitations
 
-- Synthetic fixture. Real P360 size, namespaces and SObject metadata are untested.
+- Synthetic fixture. A real multi-project monorepo's size, namespaces and SObject metadata are untested.
 - Dev-mode gating and the "experimental" status of the upstream server.
 - Memory of ~1.35 GB per server grows with project size. Ten projects would not fit a typical dev container.
 - ~6.8 s startup per server (parallel). Lazy start per project on first open is advisable.
@@ -382,7 +382,7 @@ Not confirmed: the production extension, the Salesforce monorepo and git history
 **Phase 2: parity and coexistence.**
 - Implement the workspace ingestion protocol, and open-document tracking and replay on restart.
 - Add conflict detection and the prompt flow from section 6, plus restart and crash recovery.
-- Run against real P360 and measure memory and startup. Run the negative control.
+- Run against a real multi-project monorepo and measure memory and startup. Run the negative control.
 
 **Phase 3: tsgo-compatible typings (separate workstream, can start any time).**
 - Real `.d.ts` on disk plus `tsconfig` paths, keeping the plugin as fallback.
@@ -427,7 +427,7 @@ The extension declares the `apex` language id (`.cls/.trigger/.apex`) so it can 
 
 **[Confirmed]** The Marketplace, Open VSX and `update.code.visualstudio.com` are unreachable here, so desktop VS Code could not be installed. Instead `code-server` 4.146.0 (Code 1.146.0; release asset `code-server-4.146.0-linux-amd64.tar.gz`, SHA-256 `cf7e82ca5fe1df664d43a43d900c3c9710f8f3403a5e8d0e18f6a12d10d7401b`, one-time 266 MB public GitHub download kept in `/tmp`, not in the repo) was run, driven through Chromium/Playwright. This is real VS Code workbench + extension host; the extension was loaded from `--extensions-dir` and activated on `onLanguage:apex`.
 
-Workspace: copy of `fixtures/p360-like` (root + `packages/nested`) plus a second nested project `packages/second` and two clean class pairs (no syntax errors). Only the workspace root was opened.
+Workspace: copy of `fixtures/multi-project` (root + `packages/nested`) plus a second nested project `packages/second` and two clean class pairs (no syntax errors). Only the workspace root was opened.
 
 Scenario run through the real provider APIs (`vscode.executeCompletionItemProvider`, `vscode.executeDefinitionProvider`) by an env-gated self-test (`TATZEROKO_POC_SELFTEST`; inert unless set). Apex-originated items are tagged `[apex:<engine>]` so VS Code's own word-based suggestions are not counted:
 
@@ -502,7 +502,7 @@ Measurement: `src/proc-stats.ts` sums `/proc` RSS, PSS (`smaps_rollup`), thread 
 3. Jorje not validated (cross-file resolution failure above).
 4. Duplicate providers in nested projects when Salesforce's extension is active.
 5. Diagnostics unreliable/noisy on real projects (A5/A7).
-6. No real-P360 checkout was available.
+6. No real multi-project monorepo was available.
 
 ## C8. Manual testing needed (desktop VS Code)
 

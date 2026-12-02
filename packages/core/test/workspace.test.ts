@@ -29,8 +29,8 @@ function monorepo() {
 			],
 		}),
 		project("/w/managed", {
-			namespace: "p360",
-			packageDirectories: [{ path: "src", package: "P360" }],
+			namespace: "mgd",
+			packageDirectories: [{ path: "src", package: "Managed" }],
 		}),
 		project("/w-sibling", { packageDirectories: [{ path: "src" }] }),
 	]);
@@ -49,7 +49,7 @@ function monorepo() {
 describe("WorkspaceModel", () => {
 	it("gives files to the deepest project and unit, not to prefix siblings", () => {
 		const { model } = monorepo();
-		expect(model.projectOf("/w/managed/src/A.cls")?.namespace).toBe("p360");
+		expect(model.projectOf("/w/managed/src/A.cls")?.namespace).toBe("mgd");
 		expect(model.projectOf("/w-sibling/src/A.cls")?.root).toBe("/w-sibling");
 		expect(model.unitOf("/w/pkgs/core/A.cls")?.packageName).toBe("Core");
 		expect(model.unitOf("/w/scripts/A.cls")).toBeUndefined();
@@ -85,11 +85,11 @@ describe("ApexIndex", () => {
 	it("crosses namespaces only when qualified and global", () => {
 		const { index } = monorepo();
 		const from = "/w/force-app/X.cls";
-		expect(index.resolveType("p360.Api", from)).toMatchObject([
+		expect(index.resolveType("mgd.Api", from)).toMatchObject([
 			{ file: "/w/managed/src/Api.cls", visibility: "undeclared" },
 		]);
 		expect(index.resolveType("Api", from)).toEqual([]);
-		expect(index.resolveType("p360.Util", from)).toEqual([]);
+		expect(index.resolveType("mgd.Util", from)).toEqual([]);
 	});
 
 	it("prefers declared dependencies over undeclared packages", () => {

@@ -1,4 +1,4 @@
-// Read-only validation against real, open-source Salesforce DX projects (P360 is not accessible here).
+// Read-only validation against real, open-source Salesforce DX projects (no private monorepo is accessible here).
 // Workspace: .cache/real-ws = trailheadapps/apex-recipes (root) + apex-enterprise-patterns/fflib-apex-common (nested).
 // Nothing in the source projects is written; edits are in-memory didChange only.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";

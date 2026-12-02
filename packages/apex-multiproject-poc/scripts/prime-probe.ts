@@ -10,7 +10,7 @@ import {
 } from "../src/server-host.ts";
 import { fetchServer } from "./fetch-server.ts";
 
-const ws = path.resolve(import.meta.dirname, "..", "fixtures", "p360-like");
+const ws = path.resolve(import.meta.dirname, "..", "fixtures", "multi-project");
 const extDir = process.env.APEX_LS_DIST
 	? path.dirname(process.env.APEX_LS_DIST)
 	: fetchServer();

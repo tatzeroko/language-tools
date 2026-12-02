@@ -17,7 +17,7 @@ if (!jar) {
 	console.log("SKIP set JORJE_JAR to a locally installed apex-jorje-lsp.jar");
 	process.exit(0);
 }
-const ws = path.resolve(import.meta.dirname, "..", "fixtures", "p360-like");
+const ws = path.resolve(import.meta.dirname, "..", "fixtures", "multi-project");
 const projects = discoverProjects(ws);
 const root = projects.find((p) => p.nestedRoots.length > 0) ?? projects[0];
 const nested = projects.find((p) => p !== root);

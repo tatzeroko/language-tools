@@ -11,7 +11,7 @@ import { fetchServer } from "./fetch-server.ts";
 const kind = (process.argv[2] ?? "typescript") as "typescript" | "jorje";
 const ws =
 	process.env.CMP_WORKSPACE ??
-	path.resolve(import.meta.dirname, "..", "fixtures", "p360-like");
+	path.resolve(import.meta.dirname, "..", "fixtures", "multi-project");
 const projects = discoverProjects(ws);
 const cfg =
 	kind === "typescript"

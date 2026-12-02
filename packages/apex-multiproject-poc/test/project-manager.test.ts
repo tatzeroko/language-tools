@@ -5,7 +5,7 @@ import type { DxProject } from "../src/discovery.ts";
 import type { ApexEngine } from "../src/engine.ts";
 import { ProjectManager } from "../src/project-manager.ts";
 
-const ws = path.resolve(import.meta.dirname, "..", "fixtures", "p360-like");
+const ws = path.resolve(import.meta.dirname, "..", "fixtures", "multi-project");
 const rootFile = pathToFileURL(
 	path.join(ws, "force-app/main/default/classes/RootThing.cls"),
 ).toString();

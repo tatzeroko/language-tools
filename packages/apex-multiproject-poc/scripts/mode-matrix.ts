@@ -13,7 +13,7 @@ const fixture = path.resolve(
 	import.meta.dirname,
 	"..",
 	"fixtures",
-	"p360-like",
+	"multi-project",
 );
 const project = discoverProjects(fixture).at(-1);
 if (!project) throw new Error("fixture missing");

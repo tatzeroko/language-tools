@@ -22,7 +22,7 @@ import {
 } from "../src/server-host.ts";
 import { fetchServer } from "./fetch-server.ts";
 
-const ws = path.resolve(import.meta.dirname, "..", "fixtures", "p360-like");
+const ws = path.resolve(import.meta.dirname, "..", "fixtures", "multi-project");
 const extDir = fetchServer();
 const spec = tsServerSpec(path.join(extDir, "dist", "server.node.js"));
 const results: Array<{ check: string; ok: boolean; detail?: string }> = [];

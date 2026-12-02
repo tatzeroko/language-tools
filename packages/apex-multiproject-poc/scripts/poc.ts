@@ -22,7 +22,7 @@ const fixture = path.resolve(
 	import.meta.dirname,
 	"..",
 	"fixtures",
-	"p360-like",
+	"multi-project",
 );
 const workspace = process.argv[2] ? path.resolve(process.argv[2]) : fixture;
 const cacheDir = path.resolve(import.meta.dirname, "..", ".cache");
