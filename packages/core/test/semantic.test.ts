@@ -411,6 +411,18 @@ describe("generated declarations", () => {
 			},
 			ws.model.projects.find(({ root }) => root === "/w") as never,
 		);
+		// Imported fields, also through relationships; not every field.
+		const named = typings.files["/w/.tatzeroko-virtual/named.d.ts"];
+		expect(typings.modules["@salesforce/schema/Order__c.Total__c"]).toBe(
+			"/w/.tatzeroko-virtual/named/schema$Order__c$$Total__c.d.ts",
+		);
+		expect(named).toContain(
+			"export declare const schema$Order__c$$Total__c: { readonly fieldApiName: string; readonly objectApiName: string };",
+		);
+		expect(named).not.toContain("Parent__c");
+		expect(typings.files["/w/.tatzeroko-virtual/named.d.ts.map"]).toContain(
+			"Total__c.field-meta.xml",
+		);
 		const shapes = typings.files["/w/.tatzeroko-virtual/shapes.d.ts"];
 		expect(shapes).toContain("order: _.Order__c;");
 		expect(shapes).toContain("kids: _.Svc_Row[];");

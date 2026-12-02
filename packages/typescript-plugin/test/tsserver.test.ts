@@ -313,6 +313,52 @@ describe("plugin in tsserver", () => {
 		).toEqual(["CustomLabels.labels-meta.xml:3:15"]);
 	}, 30000);
 
+	it("types imported fields and leads to their metadata", async () => {
+		const w = at("w").replace(/\\/g, "/");
+		const field =
+			"<CustomField>\n  <fullName>Total__c</fullName>\n  <type>Currency</type>\n</CustomField>\n";
+		const fieldFile = write(
+			"w/objects/Order__c/fields/Total__c.field-meta.xml",
+			field,
+		);
+		// A pattern declaration, as stubs may have: resolution comes first.
+		write(
+			"w/.sfdx/typings/lwc/schema.d.ts",
+			'declare module "@salesforce/schema/*" { const any: any; export default any; }',
+		);
+		const source =
+			'import TOTAL from "@salesforce/schema/Order__c.Total__c";\nTOTAL.fieldApiName.length;\nTOTAL.gone;\n';
+		const file = write("w/app/lwc/main/main.js", source);
+		const ws = new SemanticWorkspace();
+		ws.setModel(
+			new WorkspaceModel([
+				parseProject(
+					`${w}/sfdx-project.json`,
+					'{"packageDirectories":[{"path":"."}]}',
+				),
+			]),
+		);
+		ws.update(fieldFile.replace(/\\/g, "/"), field);
+		ws.update(file.replace(/\\/g, "/"), source);
+		const typings = generateTypings(
+			{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
+			ws.model.projects[0],
+		);
+		server.send("open", { file });
+		await server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: { projects: [typings] },
+		});
+		expect(await errors(file)).toEqual([2339]);
+		const go = (await server.ask("definition", { file, line: 1, offset: 9 }))
+			.body as Array<{ file: string; start: { line: number; offset: number } }>;
+		expect(
+			go.map(
+				(d) => `${path.basename(d.file)}:${d.start.line}:${d.start.offset}`,
+			),
+		).toEqual(["Total__c.field-meta.xml:2:13"]);
+	}, 30000);
+
 	it("completes the modules it declares in import strings", async () => {
 		const w = at("w").replace(/\\/g, "/");
 		const labels =

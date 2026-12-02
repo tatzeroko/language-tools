@@ -5,7 +5,7 @@ import type { Position } from "../apex/position";
 import type { ApexIndex, IndexedType } from "../index/apex-index";
 import type { LwcIndex } from "../lwc/lwc-index";
 import { moduleOf, type NamedKind } from "../metadata/named";
-import type { IndexedNamed, NamedIndex } from "../metadata/named-index";
+import type { NamedIndex } from "../metadata/named-index";
 import type { SObjectIndex } from "../metadata/sobject-index";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { ApexTypeMapper, auraMethods } from "./apex-types";
@@ -93,13 +93,22 @@ export function generateTypings(
 		renderShapes(`${out}shapes.d.ts`, mapper, files);
 	for (const [module, file] of input.lwc.components(project))
 		modules[module] = file;
-	const named = (input.named?.visible(project) ?? []).filter((definition) => {
-		const module = moduleOf(definition, definition.namespace);
-		if (modules[module] !== undefined) return false;
-		modules[module] = `${out}${NAMED_FOLDER}${namedExport(module)}.d.ts`;
-		return true;
-	});
-	if (named.length > 0) renderNamed(`${out}${NAMED_FILE}`, named, files);
+	const entries: NamedEntry[] = [];
+	const add = (entry: NamedEntry) => {
+		if (modules[entry.module] !== undefined) return;
+		modules[entry.module] =
+			`${out}${NAMED_FOLDER}${namedExport(entry.module)}.d.ts`;
+		entries.push(entry);
+	};
+	for (const definition of input.named?.visible(project) ?? [])
+		add({
+			module: moduleOf(definition, definition.namespace),
+			type: NAMED_TYPES[definition.kind],
+			source: definition,
+			...(definition.value !== undefined ? { doc: definition.value } : {}),
+		});
+	for (const entry of schemaImports(input, project)) add(entry);
+	if (entries.length > 0) renderNamed(`${out}${NAMED_FILE}`, entries, files);
 	return { root: project.root, modules, files };
 }
 
@@ -225,25 +234,69 @@ const NAMED_TYPES: Record<NamedKind, string> = {
 	channel: "object",
 };
 
+/** A module whose default export is one value declared in metadata. */
+type NamedEntry = {
+	readonly module: string;
+	readonly type: string;
+	readonly source: { readonly file: string; readonly position: Position };
+	/** Shown on hover, e.g. a label's text. */
+	readonly doc?: string;
+};
+
+const SCHEMA_MODULE = "@salesforce/schema/";
+const SCHEMA_FIELD =
+	"{ readonly fieldApiName: string; readonly objectApiName: string }";
+
+/**
+ * Fields that the project's components import, which may follow
+ * relationships: `Order__c.Parent__r.Total__c`. Only these are declared, as
+ * the schema can be large. Objects alone are left to Salesforce's stubs,
+ * because nothing here says where an object is defined.
+ */
+function* schemaImports(
+	input: TypingInput,
+	project: SalesforceProject,
+): Generator<NamedEntry> {
+	const from = `${project.root}/_`;
+	const seen = new Set<string>();
+	for (const file of input.lwc.paths()) {
+		if (input.model.projectOf(file) !== project) continue;
+		for (const { module } of input.lwc.entry(file)?.imports ?? []) {
+			if (!module.startsWith(SCHEMA_MODULE) || seen.has(module)) continue;
+			seen.add(module);
+			const [object, ...path] = module.slice(SCHEMA_MODULE.length).split(".");
+			let current = object;
+			let field: ReturnType<SObjectIndex["field"]>;
+			for (const name of path) {
+				field = input.sobjects.field(current, name, from);
+				if (!field) break;
+				current = field.referenceTo ?? "";
+			}
+			if (field && path.length > 0)
+				yield { module, type: SCHEMA_FIELD, source: field };
+		}
+	}
+}
+
 function renderNamed(
 	path_: string,
-	definitions: ReadonlyArray<IndexedNamed & { readonly namespace: string }>,
+	entries: ReadonlyArray<NamedEntry>,
 	files: Record<string, string>,
 ) {
 	const writer = new Writer(path_);
-	for (const definition of definitions) {
-		if (definition.value !== undefined) {
-			// The label's text, for hover. A comment cannot contain its own end.
-			const text = definition.value.replace(/\*\//g, "*\\/").split("\n");
+	for (const entry of entries) {
+		if (entry.doc !== undefined) {
+			// A comment cannot contain its own end.
+			const text = entry.doc.replace(/\*\//g, "*\\/").split("\n");
 			writer.line(
 				["/**", ...text.map((line) => ` * ${line}`), " */"].join("\n"),
 			);
 		}
 		writer.mapped(
 			"export declare const ",
-			namedExport(moduleOf(definition, definition.namespace)),
-			`: ${NAMED_TYPES[definition.kind]};`,
-			{ file: definition.file, position: definition.position },
+			namedExport(entry.module),
+			`: ${entry.type};`,
+			entry.source,
 		);
 	}
 	writer.finish(files);

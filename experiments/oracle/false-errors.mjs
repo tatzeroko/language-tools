@@ -1,5 +1,6 @@
 // Which compiler errors do our declarations add to components that work in production?
-// Checks every script twice: with our types, and with each Apex module as `any`.
+// Checks every script twice: with our types, and with each module we declare
+// for Salesforce (Apex, schema, labels and the like) as `any`.
 // node false-errors.mjs <project> <folder with node_modules/lwc> <typescript package> [strict]
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -17,10 +18,20 @@ const ws = new core.SemanticWorkspace();
 ws.setModel(scan.model);
 for (const f of [...scan.apexFiles, ...scan.lwcFiles, ...scan.sobjectFiles])
 	ws.update(f, readFileSync(f, "utf8"));
+for (const f of scan.linkFiles.filter((f) => core.namedKindOf(f)))
+	ws.update(f, readFileSync(f, "utf8"));
 const typings = scan.model.projects.map((p) =>
-	core.generateTypings(
-		{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
-		p,
+	core.expandTypings(
+		core.generateTypings(
+			{
+				model: ws.model,
+				index: ws.apex,
+				sobjects: ws.sobjects,
+				lwc: ws.lwc,
+				named: ws.named,
+			},
+			p,
+		),
 	),
 );
 const modules = Object.assign({}, ...typings.map((t) => t.modules));
@@ -36,7 +47,7 @@ function run(ours, edit = (t) => t) {
 	);
 	if (!ours)
 		for (const [name, file] of Object.entries(modules))
-			if (name.startsWith("@salesforce/apex/"))
+			if (name.startsWith("@salesforce/"))
 				files.set(file, "declare const x: any;\nexport default x;\n");
 	const options = {
 		allowJs: true,
@@ -116,7 +127,10 @@ console.log(
 );
 for (const [name, edit] of Object.entries(VARIANTS)) {
 	if (only && only !== name) continue;
-	const added = [...run(true, edit)].filter(([k]) => !without.has(k));
+	// The same error in the same place, whatever its message says of the types.
+	const where = (k) => k.replace(/^(\S+ TS\d+) .*$/, "$1");
+	const before = new Set([...without.keys()].map(where));
+	const added = [...run(true, edit)].filter(([k]) => !before.has(where(k)));
 	const places = Object.values(generated).reduce(
 		(a, t) =>
 			a +
