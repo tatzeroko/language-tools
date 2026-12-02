@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { assertIsolated } from "./vscode-test.mjs";
+import { assertIsolated } from "./isolation.mjs";
 
 const packageRoot = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
@@ -29,7 +29,8 @@ const args = [
 	`--extensions-dir=${path.join(root, "extensions")}`,
 	"--extensionTestsPath=/x",
 ];
-const launch = { executable, args, env, root };
+const cacheRoot = path.join(packageRoot, ".vscode-test");
+const launch = { executable, cacheRoot, args, env, roots: [root] };
 
 const refused = (change, reason) =>
 	assert.throws(() => assertIsolated({ ...launch, ...change }), reason);
@@ -83,5 +84,13 @@ test("refuses opening a folder in the user's own VS Code locations", () => {
 	refused(
 		{ args: [path.join(os.homedir(), ".vscode"), ...args.slice(1)] },
 		/user's own/,
+	);
+});
+
+test("refuses a root that is the user's home or VS Code folder", () => {
+	refused({ roots: [os.homedir()] }, /is the user's own/);
+	refused(
+		{ roots: [root, path.join(os.homedir(), ".vscode", "x")] },
+		/is the user's own/,
 	);
 });

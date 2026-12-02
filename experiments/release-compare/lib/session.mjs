@@ -17,6 +17,10 @@ import {
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import {
+	assertIsolated,
+	isolatedEnv,
+} from "../../../packages/tatzeroko-vscode/scripts/isolation.mjs";
 
 const here = import.meta.dirname;
 const repo = path.resolve(here, "../../..");
@@ -37,17 +41,11 @@ for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
 export const PROBE_DIR = path.join(here, "../probe");
 
 export async function getVSCode(version, cache) {
-	let exe = await testElectron.downloadAndUnzipVSCode({
+	const cacheRoot = path.join(cache, "vscode");
+	const exe = await testElectron.downloadAndUnzipVSCode({
 		version,
-		cachePath: path.join(cache, "vscode"),
+		cachePath: cacheRoot,
 	});
-	// Recent macOS builds name the binary Contents/MacOS/Code, while
-	// @vscode/test-electron 2.5 still answers .../MacOS/Electron.
-	if (!existsSync(exe) && process.platform === "darwin") {
-		const dir = path.dirname(exe);
-		const found = readdirSync(dir).find((f) => !f.startsWith("."));
-		if (found) exe = path.join(dir, found);
-	}
 	const [cli] = testElectron.resolveCliArgsFromVSCodeExecutablePath(exe, {
 		reuseMachineInstall: true,
 	});
@@ -57,7 +55,7 @@ export async function getVSCode(version, cache) {
 		JSON.parse(
 			readFileSync(path.join(path.dirname(product), "package.json"), "utf8"),
 		);
-	return { exe, cli, version: pkg?.version ?? version };
+	return { exe, cli, cacheRoot, version: pkg?.version ?? version };
 }
 
 function findUp(dir, name) {
@@ -75,10 +73,11 @@ function findProduct(exe) {
 	return candidates.find(existsSync) ?? null;
 }
 
+// The CLI script sets ELECTRON_RUN_AS_NODE itself.
 const cliRun = (vscode, args, env) =>
 	execFileSync(vscode.cli, args, {
 		encoding: "utf8",
-		env: { ...process.env, ...env, ELECTRON_RUN_AS_NODE: "1" },
+		env,
 		shell: process.platform === "win32",
 		stdio: ["ignore", "pipe", "pipe"],
 		maxBuffer: 64 << 20,
@@ -106,16 +105,25 @@ export function prepareExtensions(
 	rmSync(dir, { recursive: true, force: true });
 	mkdirSync(dir, { recursive: true });
 	const profile = mkdtempSync(path.join(os.tmpdir(), "tz-install-"));
-	const base = [`--extensions-dir=${dir}`, `--user-data-dir=${profile}`];
-	for (const id of [...vsix, ...marketplace])
-		cliRun(vscode, [...base, "--install-extension", id, "--force"], {
-			HOME: profile,
+	const home = path.join(profile, "home");
+	mkdirSync(home, { recursive: true });
+	const userData = path.join(profile, "user-data");
+	const base = [`--extensions-dir=${dir}`, `--user-data-dir=${userData}`];
+	const env = isolatedEnv(home);
+	const roots = [profile, path.join(work, "extensions")];
+	const run = (args) => {
+		assertIsolated({
+			executable: vscode.exe,
+			cacheRoot: vscode.cacheRoot,
+			args,
+			env,
+			roots,
 		});
-	const list = cliRun(
-		vscode,
-		[...base, "--list-extensions", "--show-versions"],
-		{ HOME: profile },
-	)
+		return cliRun(vscode, args, env);
+	};
+	for (const id of [...vsix, ...marketplace])
+		run([...base, "--install-extension", id, "--force"]);
+	const list = run([...base, "--list-extensions", "--show-versions"])
 		.split(/\r?\n/)
 		.filter(Boolean);
 	rmSync(profile, { recursive: true, force: true });
@@ -210,6 +218,7 @@ export async function runSession({
 	task,
 	settings = {},
 	sessionDir,
+	roots,
 	timeoutMs,
 	sanitize = (s) => s,
 }) {
@@ -252,17 +261,19 @@ export async function runSession({
 		`--extensionDevelopmentPath=${PROBE_DIR}`,
 		`--extensionTestsPath=${path.join(PROBE_DIR, "runner.cjs")}`,
 	];
-	const env = {
-		...process.env,
+	const env = isolatedEnv(home, {
 		TZ_PROBE_TASK: taskFile,
-		HOME: home,
-		USERPROFILE: home,
 		SF_DISABLE_TELEMETRY: "true",
 		SFDX_DISABLE_TELEMETRY: "true",
 		...(java ? { JAVA_HOME: java } : {}),
-	};
-	delete env.ELECTRON_RUN_AS_NODE;
-	delete env.VSCODE_IPC_HOOK_CLI;
+	});
+	assertIsolated({
+		executable: vscode.exe,
+		cacheRoot: vscode.cacheRoot,
+		args,
+		env,
+		roots: [sessionDir, ...roots],
+	});
 	const started = Date.now();
 	const child = spawn(vscode.exe, args, {
 		env,

@@ -31,6 +31,7 @@ import {
 	downloadAndUnzipVSCode,
 	resolveCliArgsFromVSCodeExecutablePath,
 } from "@vscode/test-electron";
+import { assertIsolated, IsolationError, isolatedEnv } from "./isolation.mjs";
 
 const packageRoot = path.resolve(
 	path.dirname(fileURLToPath(import.meta.url)),
@@ -47,115 +48,6 @@ const SUITES = {
 		"salesforce.salesforcedx-vscode-lwc",
 	],
 };
-
-class IsolationError extends Error {}
-
-const isInside = (child, parent) => {
-	const relative = path.relative(parent, child);
-	return (
-		relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative)
-	);
-};
-
-/** Where VS Code keeps a user's own profile and extensions, on every platform. */
-function userLocations() {
-	const home = os.homedir();
-	const appData = process.env.APPDATA ?? path.join(home, "AppData", "Roaming");
-	return [
-		home,
-		path.join(home, ".vscode"),
-		path.join(home, ".vscode-shared"),
-		path.join(home, "Library", "Application Support", "Code"),
-		path.join(home, ".config", "Code"),
-		path.join(appData, "Code"),
-	];
-}
-
-/** Values of `--name=value` or `--name value` arguments. */
-function argumentValues(args, name) {
-	const out = [];
-	for (const [i, arg] of args.entries()) {
-		if (arg === `--${name}`) {
-			out.push(args[i + 1]);
-		} else if (arg.startsWith(`--${name}=`)) {
-			out.push(arg.slice(name.length + 3));
-		}
-	}
-	return out;
-}
-
-/**
- * Throws unless the launch is isolated: the downloaded executable, exactly
- * one profile and one extensions folder, both in the run's root, a home
- * folder in the root, and nothing pointing at the user's own locations.
- */
-export function assertIsolated({ executable, args, env, root }) {
-	const problems = [];
-	if (!isInside(executable, cacheRoot)) {
-		problems.push(`executable outside ${cacheRoot}: ${executable}`);
-	}
-	for (const name of ["user-data-dir", "extensions-dir"]) {
-		const values = argumentValues(args, name);
-		if (values.length !== 1) {
-			problems.push(`--${name} given ${values.length} times`);
-		}
-		for (const value of values) {
-			if (!value || !isInside(path.resolve(value), root)) {
-				problems.push(`--${name} outside the run's root: ${value}`);
-			}
-		}
-	}
-	for (const name of ["HOME", "USERPROFILE", "APPDATA", "XDG_CONFIG_HOME"]) {
-		if (!env[name] || !isInside(path.resolve(env[name]), root)) {
-			problems.push(`${name} outside the run's root: ${env[name]}`);
-		}
-	}
-	for (const [name, value] of Object.entries(env)) {
-		if (value !== undefined && /^(VSCODE_|ELECTRON_)/.test(name)) {
-			problems.push(`inherited ${name}`);
-		}
-	}
-	const paths = [
-		...argumentValues(args, "user-data-dir"),
-		...argumentValues(args, "extensions-dir"),
-		...args.filter((arg) => !arg.startsWith("-") && path.isAbsolute(arg)),
-	];
-	for (const value of paths) {
-		const resolved = path.resolve(value);
-		if (isInside(resolved, root)) {
-			continue;
-		}
-		for (const location of userLocations()) {
-			if (resolved === location || isInside(resolved, location)) {
-				problems.push(`${value} is in the user's own ${location}`);
-			}
-		}
-	}
-	if (problems.length > 0) {
-		throw new IsolationError(
-			`Refusing to start VS Code without isolation:\n  ${problems.join("\n  ")}`,
-		);
-	}
-}
-
-/** The run's environment: the parent's, minus VS Code's own, homed in the root. */
-function isolatedEnv(home) {
-	const env = {};
-	for (const [name, value] of Object.entries(process.env)) {
-		if (!/^(VSCODE_|ELECTRON_)/.test(name)) {
-			env[name] = value;
-		}
-	}
-	return {
-		...env,
-		HOME: home,
-		USERPROFILE: home,
-		APPDATA: path.join(home, "AppData", "Roaming"),
-		LOCALAPPDATA: path.join(home, "AppData", "Local"),
-		XDG_CONFIG_HOME: path.join(home, ".config"),
-		XDG_DATA_HOME: path.join(home, ".local", "share"),
-	};
-}
 
 function createRoot(label) {
 	// Short: macOS caps the IPC socket path in the profile at 104 bytes.
@@ -228,7 +120,7 @@ function installExtensions(executable, isolation, env, extensions, root) {
 		...isolation,
 		...extensions.flatMap((id) => ["--install-extension", id]),
 	];
-	assertIsolated({ executable, args, env, root });
+	assertIsolated({ executable, cacheRoot, args, env, roots: [root] });
 	const result = spawnSync(cli, args, {
 		env,
 		encoding: "utf8",
@@ -361,7 +253,13 @@ async function main() {
 		`--extensionDevelopmentPath=${packageRoot}`,
 		`--extensionTestsPath=${path.join(packageRoot, "out/test/test/runner.js")}`,
 	];
-	assertIsolated({ executable, args, env, root: dirs.root });
+	assertIsolated({
+		executable,
+		cacheRoot,
+		args,
+		env,
+		roots: [dirs.root],
+	});
 
 	console.log(
 		`[vscode-test] ${label}: ${executable}\n[vscode-test] root ${dirs.root}`,
@@ -383,7 +281,6 @@ async function main() {
 	process.exitCode = passed ? 0 : 1;
 }
 
-// Imported by its test for assertIsolated only.
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	main().catch((error) => {
 		console.error(`[vscode-test] ${error.message}`);

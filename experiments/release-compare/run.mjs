@@ -219,6 +219,8 @@ async function session({
 		task: { root, readyTimeoutMs: args.readyTimeoutSeconds * 1000, ...task },
 		settings,
 		sessionDir,
+		// Profiles are under sessionRoot; workspace copies and extensions under work.
+		roots: [sessionRoot, args.work],
 		timeoutMs: timeoutMs ?? 15 * 60000,
 		sanitize,
 	});
