@@ -33,7 +33,7 @@ def expect(path, tree):
         for e in tree.iter():
             v = clean(e.text)
             if tag(e) in ("field", "fields") and id(e) not in in_lists and re.fullmatch(r"\w+", v): out.add(f"field:{obj}.{v}")
-            if tag(e) == "relatedList" and v: out.add("field:" + v)
+            if tag(e) == "relatedList" and "." in v: out.add("field:" + v)
             if tag(e) == "targetObject" and v: out.add("object:" + v)
     elif kind == "flow":
         for e in tree.iter():
