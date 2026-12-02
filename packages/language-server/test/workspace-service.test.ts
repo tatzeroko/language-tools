@@ -156,8 +156,14 @@ describe("WorkspaceService", () => {
 		const module = "@salesforce/apex/Ctl.search";
 		expect(declaration(module)).toContain("query?: string");
 		expect(declaration(module, project("pkg"))).toContain("other?: boolean");
+		// Where a server without projects may pick the wrong one.
+		expect(service.nameDeclaredElsewhere(at("app/classes/Ctl.cls"))).toBe(true);
+		expect(service.nameDeclaredElsewhere(at("pkg/src/Ctl.cls"))).toBe(true);
 		fs.rmSync(at("pkg"), { recursive: true });
 		await changed("pkg");
 		expect(project("pkg")).toBeUndefined();
+		expect(service.nameDeclaredElsewhere(at("app/classes/Ctl.cls"))).toBe(
+			false,
+		);
 	});
 });

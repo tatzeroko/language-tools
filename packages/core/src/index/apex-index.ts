@@ -367,6 +367,13 @@ export class ApexIndex {
 		return visibility;
 	}
 
+	/** Top-level types of a name, in every project. */
+	declarationsOf(name: string): ReadonlyArray<IndexedType> {
+		return (this.byName.get(name.toLowerCase()) ?? []).filter(
+			({ type }) => type.outer === undefined,
+		);
+	}
+
 	private store(file: string, facts: ApexFacts) {
 		const unit = this.model.unitOf(file);
 		const types = facts.types.map((type) => ({ file, unit, type }));

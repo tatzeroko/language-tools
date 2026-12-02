@@ -154,6 +154,21 @@ export class WorkspaceService {
 	}
 
 	/** True when both files belong to the same Salesforce project. */
+	/**
+	 * Whether the class in an Apex file is also declared in another project of
+	 * the workspace, where a server that does not know projects may pick the
+	 * wrong one.
+	 */
+	nameDeclaredElsewhere(file: string): boolean {
+		const name = /([^/]+)\.(?:cls|trigger)$/i.exec(file)?.[1];
+		if (name === undefined) return false;
+		const { model, apex } = this.workspace;
+		const own = model.projectOf(file);
+		return apex
+			.declarationsOf(name)
+			.some((declaration) => model.projectOf(declaration.file) !== own);
+	}
+
 	sameProject(a: string, b: string): boolean {
 		const { model } = this.workspace;
 		return model.projectOf(a) === model.projectOf(b);

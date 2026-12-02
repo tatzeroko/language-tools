@@ -15,16 +15,13 @@ import {
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { NativeOverlay } from "./native-overlay";
+import { isOurs, type RoutingOptions } from "./routing";
 import { WorkspaceService } from "./workspace-service";
 
-type Options = {
+type Options = RoutingOptions & {
 	workspaceRoot?: string;
-	/** Navigate from Apex to targets in other projects. */
-	crossProjectApex?: boolean;
 	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */
 	nativeTypeScript?: string;
-	/** The client has no TypeScript plugin, so answer in scripts as well. */
-	scriptNavigation?: boolean;
 };
 
 const WATCHED = [
@@ -94,6 +91,7 @@ export const startServer = () => {
 		node: process.version,
 		options: {
 			crossProjectApex: options.crossProjectApex === true,
+			officialApex: options.officialApex === true,
 			scriptNavigation: options.scriptNavigation === true,
 			nativeTypeScript: options.nativeTypeScript !== undefined,
 		},
@@ -154,21 +152,8 @@ export const startServer = () => {
 		return out;
 	};
 
-	/**
-	 * Answers only what other extensions do not: Salesforce's Apex extension
-	 * covers Apex within a project, and the TypeScript plugin covers scripts.
-	 */
-	const isOurs = (from: string, span: Span) => {
-		// TypeScript answers in scripts, but never with places in templates.
-		if (/\.(js|ts)$/.test(from))
-			return options.scriptNavigation === true || span.file.endsWith(".html");
-		const isApex = /\.(cls|trigger)$/i;
-		if (!isApex.test(from) || !isApex.test(span.file)) return true;
-		return (
-			options.crossProjectApex === true &&
-			service?.sameProject(from, span.file) === false
-		);
-	};
+	const ours = (from: string, span: Span) =>
+		isOurs(options, service, from, span);
 
 	connection.onDefinition(async ({ textDocument, position }) => {
 		const request = at(textDocument.uri, position);
@@ -177,7 +162,7 @@ export const startServer = () => {
 		return locations(
 			service
 				.definitions(file, text, offset)
-				.filter((span) => isOurs(file, span)),
+				.filter((span) => ours(file, span)),
 		);
 	});
 
@@ -244,7 +229,7 @@ export const startServer = () => {
 		if (!service || !request) return null;
 		const { file, text, offset } = request;
 		const spans = await service.references(file, text, offset);
-		return locations(spans.filter((span) => isOurs(file, span)));
+		return locations(spans.filter((span) => ours(file, span)));
 	});
 
 	documents.listen(connection);

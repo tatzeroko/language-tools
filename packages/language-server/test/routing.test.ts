@@ -1,0 +1,57 @@
+import { describe, expect, it } from "vitest";
+import { isOurs, type ProjectLookup } from "../src/routing";
+
+const span = (file: string) => ({ file, offset: 0, length: 1 });
+const projects = (elsewhere: string[] = []): ProjectLookup => ({
+	sameProject: (a, b) => a.split("/")[1] === b.split("/")[1],
+	nameDeclaredElsewhere: (file) => elsewhere.includes(file),
+});
+
+describe("which answers are ours", () => {
+	it("answers within Apex unless Salesforce's Apex extension does", () => {
+		const target = span("/a/Svc.cls");
+		expect(isOurs({}, projects(), "/a/Use.cls", target)).toBe(true);
+		expect(
+			isOurs({ officialApex: true }, projects(), "/a/Use.cls", target),
+		).toBe(false);
+	});
+
+	it("still answers when the class name is also declared in another project", () => {
+		expect(
+			isOurs(
+				{ officialApex: true },
+				projects(["/a/Svc.cls"]),
+				"/a/Use.cls",
+				span("/a/Svc.cls"),
+			),
+		).toBe(true);
+	});
+
+	it("leads into other projects only when asked to", () => {
+		const target = span("/b/Svc.cls");
+		expect(isOurs({}, projects(), "/a/Use.cls", target)).toBe(false);
+		expect(
+			isOurs({ crossProjectApex: true }, projects(), "/a/Use.cls", target),
+		).toBe(true);
+	});
+
+	it("leaves scripts to TypeScript, except places in templates", () => {
+		const from = "/a/lwc/x/x.js";
+		expect(isOurs({}, projects(), from, span("/a/Svc.cls"))).toBe(false);
+		expect(isOurs({}, projects(), from, span("/a/lwc/x/x.html"))).toBe(true);
+		expect(
+			isOurs({ scriptNavigation: true }, projects(), from, span("/a/Svc.cls")),
+		).toBe(true);
+	});
+
+	it("answers from markup and metadata", () => {
+		expect(
+			isOurs(
+				{ officialApex: true },
+				projects(),
+				"/a/x.page",
+				span("/a/Svc.cls"),
+			),
+		).toBe(true);
+	});
+});
