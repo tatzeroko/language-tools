@@ -30,10 +30,16 @@ const PLATFORM = new Set(
 	),
 );
 
+// Comments, strings, and inline SOQL and SOSL, where `LoginHistory.UserId`
+// names an object's field, not a class.
 const blank = (text) =>
-	text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'/g, (m) =>
-		m.replace(/[^\n]/g, " "),
-	);
+	text
+		.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'/g, (m) =>
+			m.replace(/[^\n]/g, " "),
+		)
+		.replace(/\[\s*(?:SELECT|FIND)\b[^\]]*\]/gi, (m) =>
+			m.replace(/[^\n]/g, " "),
+		);
 
 async function run(root) {
 	const scan = await core.scanWorkspace([root]);
@@ -99,11 +105,13 @@ async function run(root) {
 			return best;
 		};
 		// Variables, parameters and properties: `Type name` followed by = ; , ) : or {.
+		// Generics are matched lazily, or `Map<A, B> a, C c, Map<D, E> d` would read
+		// as one type; arrays may be written `Type [] name`.
 		// A parameter's scope is the block after its parentheses, others' the
 		// enclosing block from the declaration on.
 		const variables = new Map(); // name -> [from, to][]
 		for (const m of b.matchAll(
-			/\b[A-Za-z_][\w.]*(?:<[\w<>,.\s]*>)?(?:\[\])?\s+([A-Za-z_]\w*)\s*(?=[=;,):{])/g,
+			/\b[A-Za-z_][\w.]*(?:<[\w<>,.\s]*?>)?(?:\s*\[\s*\])?\s+([A-Za-z_]\w*)\s*(?=[=;,):{])/g,
 		)) {
 			if (/^(?:return|new|else|throw)$/i.test(m[0].split(/\s/)[0])) continue;
 			const at = m.index + m[0].length;
