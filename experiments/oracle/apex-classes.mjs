@@ -25,7 +25,9 @@ const core = createRequire(import.meta.url)(
 
 // System and Schema names that projects sometimes shadow with their own class.
 const PLATFORM = new Set(
-	"account apexclass approval auth cache contact crypto database domain eventbus http httprequest httpresponse json limits messaging network organization pattern profile schema search site string system test trigger type url user userinfo".split(" "),
+	"account apexclass approval auth cache contact crypto database domain eventbus http httprequest httpresponse json limits messaging network organization pattern profile schema search site string system test trigger type url user userinfo".split(
+		" ",
+	),
 );
 
 const blank = (text) =>
@@ -66,7 +68,10 @@ async function run(root) {
 		if (samples[kind].length < 12)
 			samples[kind].push({
 				file: path.relative(root, file),
-				at: texts.get(file).slice(Math.max(0, offset - 25), offset + 30).replace(/\s+/g, " "),
+				at: texts
+					.get(file)
+					.slice(Math.max(0, offset - 25), offset + 30)
+					.replace(/\s+/g, " "),
 				...extra,
 			});
 	};
@@ -76,7 +81,10 @@ async function run(root) {
 		const text = texts.get(file);
 		const b = blank(text);
 		const own = classes.get(projectOf(file)) ?? new Map();
-		const self = path.basename(file).replace(/\.\w+$/, "").toLowerCase();
+		const self = path
+			.basename(file)
+			.replace(/\.\w+$/, "")
+			.toLowerCase();
 		// Blocks: where each `{` closes.
 		const close = new Map();
 		const open = [];
@@ -94,7 +102,9 @@ async function run(root) {
 		// A parameter's scope is the block after its parentheses, others' the
 		// enclosing block from the declaration on.
 		const variables = new Map(); // name -> [from, to][]
-		for (const m of b.matchAll(/\b[A-Za-z_][\w.]*(?:<[\w<>,.\s]*>)?(?:\[\])?\s+([A-Za-z_]\w*)\s*(?=[=;,):{])/g)) {
+		for (const m of b.matchAll(
+			/\b[A-Za-z_][\w.]*(?:<[\w<>,.\s]*>)?(?:\[\])?\s+([A-Za-z_]\w*)\s*(?=[=;,):{])/g,
+		)) {
 			if (/^(?:return|new|else|throw)$/i.test(m[0].split(/\s/)[0])) continue;
 			const at = m.index + m[0].length;
 			const depth = [...b.slice(enclosing(at)[0], at)].reduce(
@@ -162,11 +172,19 @@ async function run(root) {
 			} else if (found.some((d) => d.file === target)) result.correct++;
 			else {
 				result.wrong++;
-				note("wrong", file, m.index, { got: found.map((d) => path.relative(root, d.file)) });
+				note("wrong", file, m.index, {
+					got: found.map((d) => path.relative(root, d.file)),
+				});
 			}
 		}
 	}
-	return { project: path.basename(root), ...result, queries, meanMs: +(ms / queries).toFixed(3), samples };
+	return {
+		project: path.basename(root),
+		...result,
+		queries,
+		meanMs: +(ms / queries).toFixed(3),
+		samples,
+	};
 }
 
 for (const root of process.argv.slice(2))

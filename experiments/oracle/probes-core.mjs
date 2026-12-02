@@ -77,13 +77,12 @@ for (const p of findProjects(root).flatMap((project) =>
 		if (list.length < 4)
 			list.push({
 				at: `${p.file}:${p.position.line + 1}`,
-				text: text
-					.split("\n")
-					[p.position.line].trim()
-					.slice(0, 110),
+				text: text.split("\n")[p.position.line].trim().slice(0, 110),
 				expected: e.file ?? e.files?.[0] ?? e.folder,
 				got: locs.map((l) => `${l.file}:${l.start + 1}`).slice(0, 2),
 			});
 	}
 }
-console.log(JSON.stringify({ workspace: path.basename(root), tally, samples }, null, 1));
+console.log(
+	JSON.stringify({ workspace: path.basename(root), tally, samples }, null, 1),
+);

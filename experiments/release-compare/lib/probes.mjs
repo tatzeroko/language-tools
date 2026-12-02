@@ -249,18 +249,23 @@ export function projectCandidates(project, workspaceRoot) {
 			return parts.slice(1);
 		return parts.length === 2 ? parts : null;
 	};
-	const ownNs = (ns) => ns === "c" || (project.namespace && ns === project.namespace);
+	const ownNs = (ns) =>
+		ns === "c" || (project.namespace && ns === project.namespace);
 	const classTarget = (name) => {
 		const target = classes.get(name.toLowerCase());
 		if (!target) return undefined;
-		const lines = cached(`c:${target}`, () => classLine(readCached(target), name));
+		const lines = cached(`c:${target}`, () =>
+			classLine(readCached(target), name),
+		);
 		return lines.length ? { file: rel(target), lines } : undefined;
 	};
 	const out = [];
 	for (const f of project.files) {
 		const isMarkup = /\.(cmp|app|page|component)$/.test(f);
 		const isAuraJs = /[\\/]aura[\\/][^\\/]+[\\/][^\\/]+\.js$/.test(f);
-		const isRecord = /[\\/]customMetadata[\\/][^\\/]+\.md(?:-meta\.xml)?$/.test(f);
+		const isRecord = /[\\/]customMetadata[\\/][^\\/]+\.md(?:-meta\.xml)?$/.test(
+			f,
+		);
 		const isFlow = f.endsWith(".flow-meta.xml");
 		if (isMarkup || isAuraJs || isRecord || isFlow) {
 			const text = readCached(f);
@@ -317,7 +322,9 @@ export function projectCandidates(project, workspaceRoot) {
 				}
 			}
 			if (isFlow) {
-				for (const call of blank.matchAll(/<actionCalls>[\s\S]*?<\/actionCalls>/g)) {
+				for (const call of blank.matchAll(
+					/<actionCalls>[\s\S]*?<\/actionCalls>/g,
+				)) {
 					if (!/<actionType>\s*apex\s*<\/actionType>/.test(call[0])) continue;
 					const m = /<actionName>\s*(\w+)\s*<\/actionName>/.exec(call[0]);
 					if (!m) continue;
@@ -327,7 +334,10 @@ export function projectCandidates(project, workspaceRoot) {
 						kind: "markupApex",
 						key: m[1].toLowerCase(),
 						file: rel(f),
-						position: lineCol(text, call.index + m.index + m[0].indexOf(m[1]) + 1),
+						position: lineCol(
+							text,
+							call.index + m.index + m[0].indexOf(m[1]) + 1,
+						),
 						expected: target,
 					});
 				}
@@ -347,13 +357,20 @@ export function projectCandidates(project, workspaceRoot) {
 				const parts = spec.split(".");
 				let name = parts.at(-1);
 				if (parts.length > 2) continue;
-				if (kind === "label" ? parts.length !== 2 || !ownNs(parts[0]) : parts.length !== 1 && !ownNs(parts[0]))
+				if (
+					kind === "label"
+						? parts.length !== 2 || !ownNs(parts[0])
+						: parts.length !== 1 && !ownNs(parts[0])
+				)
 					continue;
 				if (kind === "messageChannel") name = name.replace(/__c$/i, "");
 				const key = name.toLowerCase();
 				const specStart = m.index + m[0].indexOf("@salesforce");
-				const nameAt = specStart + `@salesforce/${kind}/`.length + spec.lastIndexOf(".") + 1;
-				const hoverAt = local ? lineCol(text, m.index + m[0].indexOf(local) + 1) : undefined;
+				const nameAt =
+					specStart + `@salesforce/${kind}/`.length + spec.lastIndexOf(".") + 1;
+				const hoverAt = local
+					? lineCol(text, m.index + m[0].indexOf(local) + 1)
+					: undefined;
 				let probe;
 				if (kind === "label") {
 					const target = labels.get(key);
@@ -361,15 +378,29 @@ export function projectCandidates(project, workspaceRoot) {
 					probe = {
 						kind: "labelImport",
 						expected: { file: rel(target.file), lines: target.lines },
-						hover: local ? { position: hoverAt, mustInclude: ["string"] } : undefined,
-						completion: { position: lineCol(text, nameAt), label: parts[1], module: `@salesforce/label/${spec}` },
+						hover: local
+							? { position: hoverAt, mustInclude: ["string"] }
+							: undefined,
+						completion: {
+							position: lineCol(text, nameAt),
+							label: parts[1],
+							module: `@salesforce/label/${spec}`,
+						},
 					};
 				} else {
-					const map = { customPermission: permissions, resourceUrl: resources, messageChannel: channels }[kind];
+					const map = {
+						customPermission: permissions,
+						resourceUrl: resources,
+						messageChannel: channels,
+					}[kind];
 					const files = map.get(key);
 					if (!files) continue;
 					probe = {
-						kind: { customPermission: "permissionImport", resourceUrl: "resourceImport", messageChannel: "channelImport" }[kind],
+						kind: {
+							customPermission: "permissionImport",
+							resourceUrl: "resourceImport",
+							messageChannel: "channelImport",
+						}[kind],
 						expected: { files: files.map(rel), lines: [] },
 						hover:
 							kind === "customPermission" && local
@@ -377,7 +408,12 @@ export function projectCandidates(project, workspaceRoot) {
 								: undefined,
 					};
 				}
-				out.push({ key, file: rel(f), position: lineCol(text, nameAt + 1), ...probe });
+				out.push({
+					key,
+					file: rel(f),
+					position: lineCol(text, nameAt + 1),
+					...probe,
+				});
 			}
 			for (const m of text.matchAll(
 				/(?:\bimport\s+(\w+)\s+)?\bfrom\s+(['"])@salesforce\/(apex|schema)\/([\w.]+)\2/g,
@@ -497,7 +533,8 @@ export function projectCandidates(project, workspaceRoot) {
 			)) {
 				const name = m[1] ?? m[2];
 				const lower = name.toLowerCase();
-				if (lower === self || variables.has(lower) || PLATFORM.has(lower)) continue;
+				if (lower === self || variables.has(lower) || PLATFORM.has(lower))
+					continue;
 				const target = classes.get(lower);
 				if (!target) continue;
 				const lines = cached(`c:${target}`, () =>
@@ -606,10 +643,7 @@ export function generateProbes(workspaceRoot, options) {
 			files: p.files.length,
 		})),
 		candidates: Object.fromEntries(
-			KINDS.map((k) => [
-				k,
-				candidates.filter((c) => c.kind === k).length,
-			]),
+			KINDS.map((k) => [k, candidates.filter((c) => c.kind === k).length]),
 		),
 		probes: sampleProbes(candidates, options),
 		warmup: warmupPositions(projects, workspaceRoot),

@@ -98,7 +98,8 @@ exports.run = async function run() {
 				: e.files
 					? e.files.includes(l.file)
 					: l.file === e.file &&
-					(!e.lines.length || e.lines.some((x) => x >= l.start && x <= l.end)),
+						(!e.lines.length ||
+							e.lines.some((x) => x >= l.start && x <= l.end)),
 		);
 		return ok ? "correct" : "wrong";
 	};
