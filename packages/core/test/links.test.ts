@@ -138,6 +138,12 @@ describe("references from metadata", () => {
 			"<FlexiPage><componentName>item</componentName></FlexiPage>",
 		"/w/ns/src/layouts/A__c-L.layout-meta.xml":
 			"<Layout><field>B__c</field></Layout>",
+		"/w/app/pages/P.page":
+			'<apex:page controller="Svc" extensions="Other, Missing"></apex:page>',
+		"/w/app/objects/R__mdt/fields/F__c.field-meta.xml":
+			"<CustomField><fullName>F__c</fullName><type>Text</type></CustomField>",
+		"/w/app/customMetadata/R.X.md-meta.xml":
+			"<CustomMetadata><values><field>F__c</field><value>1</value></values></CustomMetadata>",
 	};
 	const ws = new SemanticWorkspace();
 	ws.setModel(
@@ -169,6 +175,7 @@ describe("references from metadata", () => {
 		expect(await uses("/w/app/classes/Svc.cls", "Svc")).toEqual([
 			"F.flow-meta.xml",
 			"One.cmp",
+			"P.page",
 		]);
 		expect(await uses("/w/app/classes/Svc.cls", "go(")).toEqual([
 			"F.flow-meta.xml",
@@ -182,6 +189,33 @@ describe("references from metadata", () => {
 		expect(
 			await uses("/w/app/objects/A__c/fields/B__c.field-meta.xml", "B__c"),
 		).toEqual(["A__c-L.layout-meta.xml"]);
+	});
+
+	it("goes from metadata and markup to what they name", () => {
+		const define = (file: string, needle: string, delta = 1) =>
+			ws
+				.definitions(file, files[file], files[file].indexOf(needle) + delta)
+				.map((d) => d.file.replace(/^.*\//, ""));
+		expect(define("/w/app/flows/F.flow-meta.xml", "Svc")).toEqual(["Svc.cls"]);
+		expect(define("/w/app/aura/One/One.cmp", "Svc")).toEqual(["Svc.cls"]);
+		expect(define("/w/app/pages/P.page", "Svc")).toEqual(["Svc.cls"]);
+		expect(define("/w/app/pages/P.page", "Other")).toEqual(["Other.cls"]);
+		expect(define("/w/app/pages/P.page", "Missing")).toEqual([]);
+		expect(define("/w/app/layouts/A__c-L.layout-meta.xml", "B__c")).toEqual([
+			"B__c.field-meta.xml",
+		]);
+		expect(define("/w/app/customMetadata/R.X.md-meta.xml", "F__c")).toEqual([
+			"F__c.field-meta.xml",
+		]);
+		expect(define("/w/app/flexipages/P.flexipage-meta.xml", "item")).toEqual([
+			"item.js",
+		]);
+		// No such field on that object, or in that project; and guesses stay guesses.
+		expect(define("/w/app/layouts/Z__c-L.layout-meta.xml", "B__c")).toEqual([]);
+		expect(define("/w/ns/src/layouts/A__c-L.layout-meta.xml", "B__c")).toEqual(
+			[],
+		);
+		expect(define("/w/app/aura/One/OneController.js", "find")).toEqual([]);
 	});
 
 	it("links components and forgets removed files", () => {

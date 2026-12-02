@@ -264,6 +264,26 @@ describe("cross-language navigation", () => {
 		expect(define(`${PARENT}.html`, "c-child")).toEqual(["childItem.js:1 "]);
 	});
 
+	it("goes from an object import to the object, and back", async () => {
+		const file = "/w/app/lwc/orders/orders.js";
+		const text =
+			'import ORDER from "@salesforce/schema/Order__c";\nimport NONE from "@salesforce/schema/Missing__c";\n';
+		const { ws, define: find } = workspace({
+			[file]: text,
+			"/w/app/layouts/Order__c-L.layout-meta.xml": "<Layout/>",
+		});
+		expect(find(file, 'Order__c"')).toEqual(["Order__c.object-meta.xml:1 "]);
+		expect(find(file, "Missing__c")).toEqual([]);
+		const report = await ws.references(
+			"/w/app/objects/Order__c/Order__c.object-meta.xml",
+			"<CustomObject/>",
+			1,
+			async () => undefined,
+		);
+		expect(report.references.map((r) => r.file)).toContain(file);
+		expect(report.complete).toBe(false);
+	});
+
 	it("finds uses of an Apex method in Apex and components", async () => {
 		expect(await references(SVC, "load(")).toEqual([
 			"Use.cls:10 load",

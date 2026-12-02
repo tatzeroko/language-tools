@@ -247,11 +247,13 @@ const SCHEMA_MODULE = "@salesforce/schema/";
 const SCHEMA_FIELD =
 	"{ readonly fieldApiName: string; readonly objectApiName: string }";
 
+const SCHEMA_OBJECT = "{ readonly objectApiName: string }";
+
 /**
- * Fields that the project's components import, which may follow
+ * Objects and fields that the project's components import; fields may follow
  * relationships: `Order__c.Parent__r.Total__c`. Only these are declared, as
- * the schema can be large. Objects alone are left to Salesforce's stubs,
- * because nothing here says where an object is defined.
+ * the schema can be large. An object is declared when its metadata file is in
+ * the workspace, which is where it leads.
  */
 function* schemaImports(
 	input: TypingInput,
@@ -265,6 +267,16 @@ function* schemaImports(
 			if (!module.startsWith(SCHEMA_MODULE) || seen.has(module)) continue;
 			seen.add(module);
 			const [object, ...path] = module.slice(SCHEMA_MODULE.length).split(".");
+			if (path.length === 0) {
+				const file = input.sobjects.object(object, from)?.file;
+				if (file)
+					yield {
+						module,
+						type: SCHEMA_OBJECT,
+						source: { file, position: { line: 0, column: 0 } },
+					};
+				continue;
+			}
 			let current = object;
 			let field: ReturnType<SObjectIndex["field"]>;
 			for (const name of path) {

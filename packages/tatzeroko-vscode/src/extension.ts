@@ -89,6 +89,12 @@ export async function activate(context: vscode.ExtensionContext) {
 				pattern:
 					"**/*.{labels-meta.xml,label-meta.xml,customPermission-meta.xml,resource-meta.xml,messageChannel-meta.xml,flow-meta.xml}",
 			},
+			// Metadata that names classes, objects, fields and components.
+			{
+				scheme: "file",
+				pattern:
+					"**/*.{object-meta.xml,md-meta.xml,md,layout-meta.xml,flexipage-meta.xml,permissionset-meta.xml,permissionsetgroup-meta.xml,mutingpermissionset-meta.xml,profile-meta.xml,quickAction-meta.xml,compactLayout-meta.xml,fieldSet-meta.xml,listView-meta.xml,recordType-meta.xml,validationRule-meta.xml,webLink-meta.xml,workflow-meta.xml}",
+			},
 			{ scheme: "file", pattern: "**/aura/*/*.{cmp,app}" },
 			{ scheme: "file", pattern: "**/*.{page,component}" },
 		],

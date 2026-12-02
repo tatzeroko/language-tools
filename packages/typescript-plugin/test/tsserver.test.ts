@@ -326,8 +326,12 @@ describe("plugin in tsserver", () => {
 			"w/.sfdx/typings/lwc/schema.d.ts",
 			'declare module "@salesforce/schema/*" { const any: any; export default any; }',
 		);
+		const objectFile = write(
+			"w/objects/Order__c/Order__c.object-meta.xml",
+			"<CustomObject/>\n",
+		);
 		const source =
-			'import TOTAL from "@salesforce/schema/Order__c.Total__c";\nTOTAL.fieldApiName.length;\nTOTAL.gone;\n';
+			'import TOTAL from "@salesforce/schema/Order__c.Total__c";\nTOTAL.fieldApiName.length;\nTOTAL.gone;\nimport ORDER from "@salesforce/schema/Order__c";\nORDER.objectApiName.length;\n';
 		const file = write("w/app/lwc/main/main.js", source);
 		const ws = new SemanticWorkspace();
 		ws.setModel(
@@ -339,6 +343,7 @@ describe("plugin in tsserver", () => {
 			]),
 		);
 		ws.update(fieldFile.replace(/\\/g, "/"), field);
+		ws.update(objectFile.replace(/\\/g, "/"), "<CustomObject/>\n");
 		ws.update(file.replace(/\\/g, "/"), source);
 		const typings = generateTypings(
 			{ model: ws.model, index: ws.apex, sobjects: ws.sobjects, lwc: ws.lwc },
@@ -366,6 +371,15 @@ describe("plugin in tsserver", () => {
 				(d) => `${path.basename(d.file)}:${d.start.line}:${d.start.offset}`,
 			),
 		).toEqual(["Total__c.field-meta.xml:2:13"]);
+		// An object alone leads to its own metadata file.
+		for (const offset of [10, 35]) {
+			const toObject = (
+				await server.ask("definition", { file, line: 4, offset })
+			).body as Array<{ file: string }>;
+			expect(toObject.map((d) => path.basename(d.file))).toEqual([
+				"Order__c.object-meta.xml",
+			]);
+		}
 	}, 30000);
 
 	it("completes the modules it declares in import strings", async () => {

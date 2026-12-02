@@ -20,6 +20,8 @@ export type SObjectField = {
 
 export type SObjectView = {
 	readonly name: string;
+	/** The object's own metadata file, when the workspace has one. */
+	readonly file?: string;
 	/** Fields as seen from the asking project, by lower-case API name. */
 	readonly fields: ReadonlyMap<string, SObjectField>;
 };
@@ -164,6 +166,7 @@ export class SObjectIndex {
 		const wanted = name.toLowerCase();
 		const fields = new Map<string, SObjectField>();
 		let display: string | undefined;
+		let objectFile: string | undefined;
 		const namespaces = new Map(
 			this.model.projects.map(({ namespace }) => [
 				namespace.toLowerCase(),
@@ -187,6 +190,7 @@ export class SObjectIndex {
 					// Unprefixed custom names belong to the asker's own namespace.
 					if (custom && prefix && local === wanted) continue;
 					display ??= custom ? prefix + source.object : source.object;
+					if (!source.field && OBJECT.test(file)) objectFile ??= file;
 					if (source.field)
 						fields.set(prefix + source.field.name.toLowerCase(), {
 							...source.field,
@@ -204,7 +208,10 @@ export class SObjectIndex {
 			for (const [key, field] of describe.fields)
 				if (!fields.has(key)) fields.set(key, field);
 		}
-		return display === undefined ? undefined : { name: display, fields };
+		if (display === undefined) return undefined;
+		return objectFile
+			? { name: display, file: objectFile, fields }
+			: { name: display, fields };
 	}
 
 	/** A field, also reached by relationship name (`Parent__r`). */
