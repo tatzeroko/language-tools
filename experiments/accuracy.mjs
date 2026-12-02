@@ -13,8 +13,10 @@ const CORPORA = [
 		repository: "SalesforceFoundation/NPSP",
 		commit: "f5072b4",
 		contradictions: 2,
-		resolved: 41150,
-		bareNames: 43965,
+		resolved: 41151,
+		// 43965 until e57cd8c: it counted 32 type names in type positions
+		// (`GiftBatch(GiftBatchId giftBatchId)`) read as same-named variables.
+		bareNames: 43933,
 	},
 	{
 		name: "NebulaLogger",
