@@ -85,7 +85,7 @@ function mergeDefinitions(service: ts.LanguageService) {
 		definitions: readonly T[] | undefined,
 	) => {
 		const seen = new Set<string>();
-		return definitions?.filter(({ fileName }) => {
+		return definitions?.map(toNamedDeclaration).filter(({ fileName }) => {
 			if (!isVirtualMethod(fileName)) return true;
 			const isNew = !seen.has(fileName);
 			seen.add(fileName);
@@ -194,6 +194,20 @@ function extensionOf(typescript: typeof ts, file: string): string {
 	return file.endsWith(".ts")
 		? typescript.Extension.Ts
 		: typescript.Extension.Js;
+}
+
+/** A module's stub leads on to its mapped declaration, and so to the metadata. */
+function toNamedDeclaration<T extends { readonly fileName: string }>(
+	definition: T,
+): T {
+	const target = virtual.namedDeclaration(definition.fileName);
+	return target
+		? {
+				...definition,
+				fileName: target.fileName,
+				textSpan: { start: target.start, length: target.length },
+			}
+		: definition;
 }
 
 export = init;

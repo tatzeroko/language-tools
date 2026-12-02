@@ -357,6 +357,15 @@ describe("plugin in tsserver", () => {
 				(d) => `${path.basename(d.file)}:${d.start.line}:${d.start.offset}`,
 			),
 		).toEqual(["Total__c.field-meta.xml:2:13"]);
+		// From the module name too, which TypeScript answers with the module's file.
+		const fromString = (
+			await server.ask("definition", { file, line: 1, offset: 30 })
+		).body as Array<{ file: string; start: { line: number; offset: number } }>;
+		expect(
+			fromString.map(
+				(d) => `${path.basename(d.file)}:${d.start.line}:${d.start.offset}`,
+			),
+		).toEqual(["Total__c.field-meta.xml:2:13"]);
 	}, 30000);
 
 	it("completes the modules it declares in import strings", async () => {

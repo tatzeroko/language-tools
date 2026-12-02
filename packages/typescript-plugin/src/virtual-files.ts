@@ -99,6 +99,23 @@ export class VirtualFiles {
 		return this.projectOf(containingFile)?.modules.get(module);
 	}
 
+	/**
+	 * Where a module's one-line stub leads: its declaration in the shared file,
+	 * which has a source map.
+	 */
+	namedDeclaration(
+		stub: string,
+	): { fileName: string; start: number; length: number } | undefined {
+		const name = /\/named\/([\w$]+)\.d\.ts$/.exec(stub)?.[1];
+		if (name === undefined) return undefined;
+		const fileName = stub.replace(/named\/[\w$]+\.d\.ts$/, "named.d.ts");
+		const text = this.files.get(fileName);
+		const at = text?.indexOf(`export declare const ${name}:`) ?? -1;
+		if (at < 0) return undefined;
+		const start = at + "export declare const ".length;
+		return { fileName, start, length: name.length };
+	}
+
 	/** Modules declared for a file's project. */
 	modulesOf(file: string): Iterable<string> {
 		return this.projectOf(file)?.modules.keys() ?? [];
