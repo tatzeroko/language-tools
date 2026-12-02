@@ -44,3 +44,11 @@ dependency, undeclared. Namespaced code is visible outside only if `global`, or
 ## Known gaps
 
 Package dependencies by id (not name) are not linked. Symlinked folders are not followed.
+
+## Memory, later measurement
+
+Facts of NPSP's 1,070 classes cost 15.4 MB, about 6 MB of content: arrays grown by pushing keep room for 17 entries,
+and every member had its own modifier list. Trimmed arrays and one shared list per set of modifiers: 10.4 MB. The
+server's resident size was mostly V8's young generation: with `--max-semi-space-size=4`, which the extension now
+passes, NPSP took 109-118 MB instead of 171-175 MB, with no measurable change in start or query time. 7,570 metadata
+files add 6.5 MB. Rust would save memory only on the facts; nothing measured makes that worth native builds.

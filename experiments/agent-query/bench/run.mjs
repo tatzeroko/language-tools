@@ -125,7 +125,7 @@ function run(task, condition) {
 			try {
 				given = JSON.parse(/ANSWER:\s*(\[[\s\S]*\])/.exec(text)?.[1] ?? "null");
 			} catch {}
-			const norm = (x) => path.basename(String(x).trim()).toLowerCase();
+			const norm = (x) => score(String(x));
 			const got = new Set((given ?? []).map(norm));
 			const want = new Set(task.answer.map(norm));
 			const hit = [...want].filter((x) => got.has(x)).length;
@@ -158,6 +158,17 @@ function run(task, condition) {
 		});
 	});
 }
+/**
+ * One spelling per answer: the file name of a path, and the simple name of an inner
+ * class (`Outer.Inner` and `Inner` are the same answer).
+ */
+export function score(answer) {
+	const name = path.basename(answer.trim()).toLowerCase();
+	return /\.(?:cls|js|xml|permissionset)(?::\d+)?$/.test(name)
+		? name
+		: name.split(".").pop();
+}
+
 const jobs = [];
 for (let i = 0; i < +repeats; i++)
 	for (const t of TASKS)
