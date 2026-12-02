@@ -99,6 +99,11 @@ export class VirtualFiles {
 		return this.projectOf(containingFile)?.modules.get(module);
 	}
 
+	/** Modules declared for a file's project. */
+	modulesOf(file: string): Iterable<string> {
+		return this.projectOf(file)?.modules.keys() ?? [];
+	}
+
 	/** Whether a file's project has generated declarations for a module prefix. */
 	declares(file: string, prefix: string): boolean {
 		const modules = this.projectOf(file)?.modules;

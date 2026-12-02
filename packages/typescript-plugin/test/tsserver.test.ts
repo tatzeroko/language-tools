@@ -313,6 +313,59 @@ describe("plugin in tsserver", () => {
 		).toEqual(["CustomLabels.labels-meta.xml:3:15"]);
 	}, 30000);
 
+	it("completes the modules it declares in import strings", async () => {
+		const w = at("w").replace(/\\/g, "/");
+		const labels =
+			"<CustomLabels><labels><fullName>Hello</fullName><value>Hi</value></labels><labels><fullName>Bye</fullName><value>Bye</value></labels></CustomLabels>";
+		const labelFile = write("w/labels/CustomLabels.labels-meta.xml", labels);
+		write(
+			"w/.sfdx/typings/lwc/customlabels.d.ts",
+			'declare module "@salesforce/label/c.Hello" { var Hello: string; export default Hello; }',
+		);
+		const ws = new SemanticWorkspace();
+		ws.setModel(
+			new WorkspaceModel([
+				parseProject(
+					`${w}/sfdx-project.json`,
+					'{"packageDirectories":[{"path":"."}]}',
+				),
+			]),
+		);
+		ws.update(labelFile.replace(/\\/g, "/"), labels);
+		const typings = generateTypings(
+			{
+				model: ws.model,
+				index: ws.apex,
+				sobjects: ws.sobjects,
+				lwc: ws.lwc,
+				named: ws.named,
+			},
+			ws.model.projects[0],
+		);
+		const source =
+			'import A from "@salesforce/label/c.";\nimport B from "./x";\n';
+		const file = write("w/app/lwc/main/main.js", source);
+		server.send("open", { file });
+		await server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: { projects: [typings] },
+		});
+		const names = async (line: number, offset: number) =>
+			(
+				(await server.ask("completionInfo", { file, line, offset })).body
+					?.entries ?? []
+			).map((e: { name: string }) => e.name);
+		const inside = source.indexOf("c.") + 3;
+		expect(await names(1, inside)).toEqual(
+			expect.arrayContaining([
+				"@salesforce/label/c.Bye",
+				"@salesforce/label/c.Hello",
+			]),
+		);
+		// Only where the string starts like one of them.
+		expect(await names(2, 17)).not.toContain("@salesforce/label/c.Bye");
+	}, 30000);
+
 	it("uses a configuration sent before any project exists", async () => {
 		await push("string");
 		expect(await errors(open())).toEqual([2322]);

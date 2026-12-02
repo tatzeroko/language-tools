@@ -69,6 +69,7 @@ function init({ typescript }: { typescript: typeof ts }) {
 		host.getScriptFileNames = () =>
 			scriptFileNames().filter((file) => !isReplacedStub(file));
 		mergeDefinitions(info.languageService);
+		completeModules(typescript, info.languageService);
 		return info.languageService;
 	}
 
@@ -98,6 +99,75 @@ function mergeDefinitions(service: ts.LanguageService) {
 		const result = withSpan(...args);
 		return result && { ...result, definitions: first(result.definitions) };
 	};
+}
+
+/**
+ * TypeScript completes ambient module names, as Salesforce's stubs declare
+ * them, but not modules found by resolution. Ours are offered where a module
+ * name is being written and starts like one.
+ */
+function completeModules(typescript: typeof ts, service: ts.LanguageService) {
+	const original = service.getCompletionsAtPosition.bind(service);
+	service.getCompletionsAtPosition = (fileName, position, ...rest) => {
+		const result = original(fileName, position, ...rest);
+		const file = service.getProgram()?.getSourceFile(fileName);
+		const literal = file && moduleStringAt(typescript, file, position);
+		if (!file || !literal) return result;
+		const typed = literal.text
+			.slice(0, position - literal.getStart(file) - 1)
+			.toLowerCase();
+		if (typed === "") return result;
+		const known = new Set(result?.entries.map(({ name }) => name));
+		const replacementSpan = {
+			start: literal.getStart(file) + 1,
+			length: literal.text.length,
+		};
+		const entries = [...virtual.modulesOf(fileName)]
+			.filter(
+				(name) => name.toLowerCase().startsWith(typed) && !known.has(name),
+			)
+			.sort()
+			.map((name) => ({
+				name,
+				kind: typescript.ScriptElementKind.externalModuleName,
+				kindModifiers: "",
+				sortText: "0",
+				replacementSpan,
+			}));
+		if (entries.length === 0) return result;
+		return {
+			isGlobalCompletion: false,
+			isMemberCompletion: false,
+			isNewIdentifierLocation: true,
+			...result,
+			entries: [...(result?.entries ?? []), ...entries],
+		};
+	};
+}
+
+/** The module name of an import, export, `import()` or `jest.mock()` around a position. */
+function moduleStringAt(
+	typescript: typeof ts,
+	file: ts.SourceFile,
+	position: number,
+): ts.StringLiteralLike | undefined {
+	const visit = (node: ts.Node): ts.StringLiteralLike | undefined => {
+		if (position <= node.getStart(file) || position > node.getEnd())
+			return undefined;
+		if (typescript.isStringLiteralLike(node)) {
+			const parent = node.parent;
+			const isModule =
+				typescript.isImportDeclaration(parent) ||
+				typescript.isExportDeclaration(parent) ||
+				(typescript.isCallExpression(parent) &&
+					parent.arguments[0] === node &&
+					(parent.expression.kind === typescript.SyntaxKind.ImportKeyword ||
+						/^jest\.\w+$/.test(parent.expression.getText(file))));
+			return isModule && position < node.getEnd() ? node : undefined;
+		}
+		return typescript.forEachChild(node, visit);
+	};
+	return visit(file);
 }
 
 /** Salesforce's generated stubs, by the module prefix they declare. */
