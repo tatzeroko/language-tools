@@ -69,6 +69,7 @@ function init({ typescript }: { typescript: typeof ts }) {
 		host.getScriptFileNames = () =>
 			scriptFileNames().filter((file) => !isReplacedStub(file));
 		mergeDefinitions(info.languageService);
+		excludeFromAutoImports(info.languageService);
 		completeModules(typescript, info.languageService);
 		return info.languageService;
 	}
@@ -99,6 +100,62 @@ function mergeDefinitions(service: ts.LanguageService) {
 		const result = withSpan(...args);
 		return result && { ...result, definitions: first(result.definitions) };
 	};
+}
+
+/** Matches every virtual file, wherever its project is. */
+const VIRTUAL_PATTERN = "**/.tatzeroko-virtual/**";
+
+const withExclusion = <T extends ts.UserPreferences>(
+	preferences: T | undefined,
+): T =>
+	({
+		...preferences,
+		autoImportFileExcludePatterns: [
+			...(preferences?.autoImportFileExcludePatterns ?? []),
+			VIRTUAL_PATTERN,
+		],
+	}) as T;
+
+/**
+ * Virtual files are reached by module name, never by path. Auto-imports would
+ * offer each of their exports with a relative path to a file that is not on
+ * disk, and indexing them for that costs tens of megabytes.
+ */
+function excludeFromAutoImports(service: ts.LanguageService) {
+	const completions = service.getCompletionsAtPosition.bind(service);
+	service.getCompletionsAtPosition = (fileName, position, options, ...rest) =>
+		completions(fileName, position, withExclusion(options), ...rest);
+	const details = service.getCompletionEntryDetails.bind(service);
+	service.getCompletionEntryDetails = (
+		fileName,
+		position,
+		name,
+		format,
+		source,
+		preferences,
+		...rest
+	) =>
+		details(
+			fileName,
+			position,
+			name,
+			format,
+			source,
+			withExclusion(preferences),
+			...rest,
+		);
+	const fixes = service.getCodeFixesAtPosition.bind(service);
+	service.getCodeFixesAtPosition = (
+		fileName,
+		start,
+		end,
+		codes,
+		format,
+		preferences,
+	) => fixes(fileName, start, end, codes, format, withExclusion(preferences));
+	const combined = service.getCombinedCodeFix.bind(service);
+	service.getCombinedCodeFix = (scope, fixId, format, preferences) =>
+		combined(scope, fixId, format, withExclusion(preferences));
 }
 
 /**

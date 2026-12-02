@@ -412,7 +412,7 @@ describe("plugin in tsserver", () => {
 			ws.model.projects[0],
 		);
 		const source =
-			'import A from "@salesforce/label/c.";\nimport B from "./x";\n';
+			'import A from "@salesforce/label/c.";\nimport B from "./x";\nimport H from "@salesforce/label/c.Hello";\nlabel\n';
 		const file = write("w/app/lwc/main/main.js", source);
 		server.send("open", { file });
 		await server.ask("configurePlugin", {
@@ -433,6 +433,17 @@ describe("plugin in tsserver", () => {
 		);
 		// Only where the string starts like one of them.
 		expect(await names(2, 17)).not.toContain("@salesforce/label/c.Bye");
+		// Never an auto-import of a virtual file, which is not on disk.
+		await server.ask("configure", {
+			preferences: { includeCompletionsForModuleExports: true },
+		});
+		const sources = (
+			(await server.ask("completionInfo", { file, line: 4, offset: 6 })).body
+				?.entries ?? []
+		).flatMap((e: { source?: string }) => (e.source ? [e.source] : []));
+		expect(
+			sources.filter((s: string) => s.includes(".tatzeroko-virtual")),
+		).toEqual([]);
 	}, 30000);
 
 	it("uses a configuration sent before any project exists", async () => {
