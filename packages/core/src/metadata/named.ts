@@ -1,0 +1,317 @@
+import { Kind, type Tokens, tokenize } from "../apex/lexer";
+import type { Position } from "../apex/position";
+
+/**
+ * Metadata that components and code name by API name and that has no fields:
+ * custom labels, custom permissions, static resources and message channels.
+ */
+export type NamedKind = "label" | "customPermission" | "resource" | "channel";
+
+/** A definition: one label of a labels file, or the file of the others. */
+export type NamedDefinition = {
+	readonly kind: NamedKind;
+	readonly name: string;
+	/** Offset of the name in the file; 0 when the file name is the only name. */
+	readonly offset: number;
+	readonly length: number;
+	/** Line and column of `offset`, for source maps. */
+	readonly position: Position;
+	/** The label's text in the default language. */
+	readonly value?: string;
+	/** A protected label is invisible outside its namespace. */
+	readonly protected?: boolean;
+};
+
+/**
+ * A use of a name. `namespace` is as written: `c` stands for the project's own,
+ * and undefined means unqualified, which also means the project's own.
+ */
+export type NamedUse = {
+	readonly kind: NamedKind;
+	readonly namespace?: string;
+	readonly name: string;
+	/** Offset and length of the name alone, without the namespace. */
+	readonly offset: number;
+	readonly length: number;
+	/** False when the syntax allows another reading. */
+	readonly certain: boolean;
+};
+
+const DEFINITION_FILES: ReadonlyArray<[RegExp, NamedKind]> = [
+	[/\.labels-meta\.xml$/, "label"],
+	[/\/labels\/([^/]+)\.label-meta\.xml$/, "label"],
+	[
+		/\/customPermissions\/([^/]+)\.customPermission-meta\.xml$/,
+		"customPermission",
+	],
+	[/\/staticresources\/([^/]+)\.resource-meta\.xml$/, "resource"],
+	[/\/messageChannels\/([^/]+)\.messageChannel-meta\.xml$/, "channel"],
+];
+
+/** Kind of definitions a file holds, or undefined. */
+export function namedKindOf(path: string): NamedKind | undefined {
+	return DEFINITION_FILES.find(([pattern]) => pattern.test(path))?.[1];
+}
+
+/** Definitions in a file. Never throws; tolerates half-written XML. */
+export function namedDefinitions(
+	path: string,
+	text: string,
+): NamedDefinition[] {
+	return withPositions(text, definitionsIn(path, text));
+}
+
+type Unplaced = Omit<NamedDefinition, "position">;
+
+/** Positions of ascending offsets in one pass over the text. */
+function withPositions(text: string, found: Unplaced[]): NamedDefinition[] {
+	let line = 0;
+	let lineStart = 0;
+	return found.map((d) => {
+		for (;;) {
+			const next = text.indexOf("\n", lineStart);
+			if (next < 0 || next >= d.offset) break;
+			lineStart = next + 1;
+			line++;
+		}
+		return { ...d, position: { line, column: d.offset - lineStart } };
+	});
+}
+
+function definitionsIn(path: string, text: string): Unplaced[] {
+	const kind = namedKindOf(path);
+	if (kind === undefined) return [];
+	if (/\.labels-meta\.xml$/.test(path)) return labelsIn(text);
+	const name = /\/([^/]+?)\.[A-Za-z]+-meta\.xml$/.exec(path)?.[1];
+	if (!name) return [];
+	if (kind !== "label") return [{ kind, name, offset: 0, length: 0 }];
+	const full = /<fullName>\s*([^<\s]+)\s*<\/fullName>/.exec(text);
+	return [
+		{
+			kind,
+			name,
+			offset: full ? full.index + full[0].indexOf(full[1]) : 0,
+			length: full ? full[1].length : 0,
+			...labelDetails(text),
+		},
+	];
+}
+
+function labelsIn(text: string): Unplaced[] {
+	const out: Unplaced[] = [];
+	const blank = text.replace(/<!--[\s\S]*?(?:-->|$)/g, (m) =>
+		" ".repeat(m.length),
+	);
+	for (const block of blank.matchAll(/<labels>([\s\S]*?)(?:<\/labels>|$)/g)) {
+		const body = block[1];
+		const full = /<fullName>\s*([^<\s]+)\s*<\/fullName>/.exec(body);
+		if (!full) continue;
+		const at =
+			block.index + "<labels>".length + full.index + full[0].indexOf(full[1]);
+		out.push({
+			kind: "label",
+			name: full[1],
+			offset: at,
+			length: full[1].length,
+			...labelDetails(text.slice(block.index, block.index + block[0].length)),
+		});
+	}
+	return out;
+}
+
+function labelDetails(xml: string): { value?: string; protected?: boolean } {
+	const value = /<value>([\s\S]*?)<\/value>/.exec(xml)?.[1];
+	const isProtected = /<protected>\s*true\s*<\/protected>/.test(xml);
+	return {
+		...(value !== undefined ? { value: decodeXml(value) } : {}),
+		...(isProtected ? { protected: true } : {}),
+	};
+}
+
+const decodeXml = (value: string) =>
+	value.replace(/&(lt|gt|amp|quot|apos);/g, (_, e: string) =>
+		e === "lt"
+			? "<"
+			: e === "gt"
+				? ">"
+				: e === "amp"
+					? "&"
+					: e === "quot"
+						? '"'
+						: "'",
+	);
+
+/** Module prefixes of named metadata in components. */
+const MODULES: ReadonlyArray<[string, NamedKind]> = [
+	["@salesforce/label/", "label"],
+	["@salesforce/customPermission/", "customPermission"],
+	["@salesforce/resourceUrl/", "resource"],
+	["@salesforce/messageChannel/", "channel"],
+];
+
+/**
+ * The named metadata an import refers to. Labels are `c.Name` or `ns.Name`;
+ * the others are `Name` or `ns__Name`.
+ */
+export function namedModule(
+	module: string,
+):
+	| { kind: NamedKind; namespace?: string; name: string; at: number }
+	| undefined {
+	for (const [prefix, kind] of MODULES) {
+		if (!module.startsWith(prefix)) continue;
+		const rest = module.slice(prefix.length);
+		if (kind === "label") {
+			const match = /^(\w+)\.(\w+)$/.exec(rest);
+			return match
+				? {
+						kind,
+						namespace: match[1],
+						name: match[2],
+						at: prefix.length + match[1].length + 1,
+					}
+				: undefined;
+		}
+		// A message channel's API name ends in `__c`, which is not a namespace.
+		if (kind === "channel" && !rest.endsWith("__c")) return undefined;
+		const bare = kind === "channel" ? rest.slice(0, -3) : rest;
+		// A namespace is a prefix before the first `__`; names never contain one.
+		const match = /^(?:([A-Za-z][A-Za-z0-9]*)__)?([A-Za-z]\w*)$/.exec(bare);
+		if (!match || match[2].includes("__")) return undefined;
+		const [, namespace, name] = match;
+		return {
+			kind,
+			...(namespace !== undefined ? { namespace } : {}),
+			name,
+			at: prefix.length + (namespace ? namespace.length + 2 : 0),
+		};
+	}
+	return undefined;
+}
+
+/** Module name under which a project imports a definition. */
+export function moduleOf(
+	definition: { kind: NamedKind; name: string },
+	namespace: string,
+): string {
+	const { kind, name } = definition;
+	if (kind === "label") return `@salesforce/label/${namespace || "c"}.${name}`;
+	const prefix = namespace ? `${namespace}__` : "";
+	if (kind === "customPermission")
+		return `@salesforce/customPermission/${prefix}${name}`;
+	if (kind === "resource") return `@salesforce/resourceUrl/${prefix}${name}`;
+	return `@salesforce/messageChannel/${prefix}${name}__c`;
+}
+
+/**
+ * `$Label.Name` (Visualforce, flows, formulas), `$Label.c.Name` and
+ * `$Label.ns.Name` (Aura), `$Resource.Name`, and `$Permission.Name`.
+ */
+export function namedUsesInMarkup(text: string): NamedUse[] {
+	const out: NamedUse[] = [];
+	for (const match of text.matchAll(
+		/\$(Label|Resource|Permission)\.(?:(\w+)\.)?(\w+)\b/g,
+	)) {
+		const [whole, global, namespace, name] = match;
+		const kind: NamedKind =
+			global === "Label"
+				? "label"
+				: global === "Resource"
+					? "resource"
+					: "customPermission";
+		// Only labels have a dotted namespace; `$Resource.a.b` is something else.
+		if (namespace !== undefined && kind !== "label") continue;
+		out.push({
+			kind,
+			...(namespace !== undefined ? { namespace } : {}),
+			name,
+			offset: match.index + whole.length - name.length,
+			length: name.length,
+			certain: true,
+		});
+	}
+	return out;
+}
+
+/**
+ * Labels in Apex: `Label.Name`, `System.Label.Name`, and `Label.get('ns',
+ * 'Name')` or `Label.translationExists(...)` with literal arguments. Uses with
+ * other arguments are reported separately as dynamic.
+ */
+export function labelUsesInApex(
+	text: string,
+	tokens: Tokens = tokenize(text),
+): {
+	readonly uses: NamedUse[];
+	/** Offsets of `Label.get(...)` calls whose arguments are not literals. */
+	readonly dynamic: number[];
+} {
+	const uses: NamedUse[] = [];
+	const dynamic: number[] = [];
+	const { kind, start, end, count } = tokens;
+	const word = (i: number) =>
+		i < count && kind[i] === Kind.Ident
+			? text.slice(start[i], end[i])
+			: undefined;
+	const is = (i: number, c: string) => i < count && kind[i] === c.charCodeAt(0);
+	const literal = (i: number) =>
+		i < count && kind[i] === Kind.String
+			? text.slice(start[i] + 1, end[i] - 1)
+			: undefined;
+	for (let i = 0; i < count; i++) {
+		// Apex that writes Visualforce: `'{!$Label.Name}'` is evaluated later.
+		const quoted =
+			kind[i] === Kind.String ? text.slice(start[i], end[i]) : undefined;
+		if (quoted?.includes("$Label")) {
+			for (const use of namedUsesInMarkup(quoted))
+				if (use.kind === "label")
+					uses.push({ ...use, offset: start[i] + use.offset, certain: false });
+		}
+		if (i + 2 >= count || word(i)?.toLowerCase() !== "label" || !is(i + 1, "."))
+			continue;
+		// `x.Label.Name` is a field of something else, unless x is System.
+		if (i > 0 && is(i - 1, ".") && word(i - 2)?.toLowerCase() !== "system")
+			continue;
+		const name = word(i + 2);
+		if (name === undefined) continue;
+		const lower = name.toLowerCase();
+		if ((lower === "get" || lower === "translationexists") && is(i + 3, "(")) {
+			const first = literal(i + 4);
+			const second = is(i + 5, ",") ? literal(i + 6) : undefined;
+			if (first !== undefined && second !== undefined && /^\w+$/.test(second))
+				uses.push({
+					kind: "label",
+					...(first !== "" ? { namespace: first } : {}),
+					name: second,
+					offset: start[i + 6] + 1,
+					length: second.length,
+					certain: true,
+				});
+			else dynamic.push(start[i]);
+			continue;
+		}
+		if (is(i + 3, "(")) continue;
+		// `Label.ns.Name` names a packaged label, but `Label.Name.trim()` calls a
+		// method of the label's text: the syntax alone cannot always tell.
+		const after = is(i + 3, ".") ? word(i + 4) : undefined;
+		if (after !== undefined && !is(i + 5, "(")) {
+			uses.push({
+				kind: "label",
+				namespace: name,
+				name: after,
+				offset: start[i + 4],
+				length: after.length,
+				certain: false,
+			});
+			continue;
+		}
+		uses.push({
+			kind: "label",
+			name,
+			offset: start[i + 2],
+			length: name.length,
+			certain: true,
+		});
+	}
+	return { uses, dynamic };
+}

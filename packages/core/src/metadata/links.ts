@@ -1,10 +1,13 @@
 import { lwcImports } from "../lwc/facts";
+import { type NamedKind, namedModule, namedUsesInMarkup } from "./named";
 
 /** A name in metadata, markup or a test, and what it stands for. */
 export type MetadataLink = {
 	/**
 	 * Lower case: `class:x`, `method:x.y`, `object:o`, `field:o.f`,
 	 * `component:ns/name` or `flow:f`. A field without its object is `field:*.f`.
+	 * Labels, permissions and resources are `label:ns.name`, with an empty
+	 * namespace when none is written.
 	 */
 	readonly target: string;
 	readonly offset: number;
@@ -14,7 +17,14 @@ export type MetadataLink = {
 };
 
 type Emit = (
-	kind: "class" | "method" | "object" | "field" | "component" | "flow",
+	kind:
+		| "class"
+		| "method"
+		| "object"
+		| "field"
+		| "component"
+		| "flow"
+		| NamedKind,
 	name: string,
 	offset: number,
 	certain: boolean,
@@ -58,6 +68,14 @@ export function metadataLinks(path: string, text: string): MetadataLink[] {
 		return out;
 	}
 	if (kind) READERS[kind]?.(text, path, emit);
+	if (kind && kind !== "jest")
+		for (const use of namedUsesInMarkup(text))
+			emit(
+				use.kind,
+				`${use.namespace ?? ""}.${use.name}`,
+				use.offset,
+				use.certain,
+			);
 	return out;
 }
 
@@ -321,6 +339,14 @@ const jest: Reader = (text, _path, emit) => {
 			offset: match.index + match[0].length - 1 - match[2].length,
 		});
 	for (const { module, offset } of modules) {
+		const named = namedModule(module);
+		if (named)
+			emit(
+				named.kind,
+				`${named.namespace ?? ""}.${named.name}`,
+				offset + named.at,
+				true,
+			);
 		const apex = /^@salesforce\/apex\/(?:\w+\.)?(\w+\.\w+)$/.exec(module);
 		const schema = /^@salesforce\/schema\/(\w+\.\w+)$/.exec(module);
 		if (apex)

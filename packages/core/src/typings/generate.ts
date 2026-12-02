@@ -4,6 +4,8 @@ import type { ApexMember } from "../apex/facts";
 import type { Position } from "../apex/position";
 import type { ApexIndex, IndexedType } from "../index/apex-index";
 import type { LwcIndex } from "../lwc/lwc-index";
+import { moduleOf, type NamedKind } from "../metadata/named";
+import type { IndexedNamed, NamedIndex } from "../metadata/named-index";
 import type { SObjectIndex } from "../metadata/sobject-index";
 import type { SalesforceProject, WorkspaceModel } from "../workspace/model";
 import { ApexTypeMapper, auraMethods } from "./apex-types";
@@ -23,6 +25,8 @@ export type TypingInput = {
 	readonly index: ApexIndex;
 	readonly sobjects: SObjectIndex;
 	readonly lwc: LwcIndex;
+	/** Labels, custom permissions, static resources and message channels. */
+	readonly named?: NamedIndex;
 };
 
 /** Marks virtual paths. Must match the TypeScript plugin. */
@@ -89,7 +93,46 @@ export function generateTypings(
 		renderShapes(`${out}shapes.d.ts`, mapper, files);
 	for (const [module, file] of input.lwc.components(project))
 		modules[module] = file;
+	const named = (input.named?.visible(project) ?? []).filter((definition) => {
+		const module = moduleOf(definition, definition.namespace);
+		if (modules[module] !== undefined) return false;
+		modules[module] = `${out}${NAMED_FOLDER}${namedExport(module)}.d.ts`;
+		return true;
+	});
+	if (named.length > 0) renderNamed(`${out}${NAMED_FILE}`, named, files);
 	return { root: project.root, modules, files };
+}
+
+/**
+ * Labels and the like are declared together in one file, the only one sent.
+ * Each module's file is a one-line re-export that follows from its name, so
+ * consumers make it themselves: see `namedStub`.
+ */
+export const NAMED_FILE = "named.d.ts";
+export const NAMED_FOLDER = "named/";
+
+/** Name of a module's declaration in the named file. Names never hold `$`. */
+export const namedExport = (module: string) =>
+	module
+		.slice("@salesforce/".length)
+		.replace(/[/.]/g, (c) => (c === "/" ? "$" : "$$"));
+
+/** The text of a module's file in the named folder, or undefined for others. */
+export function namedStub(file: string): string | undefined {
+	const match = /\/named\/([\w$]+)\.d\.ts$/.exec(file);
+	return match && file.includes(`${VIRTUAL_FOLDER}${NAMED_FOLDER}`)
+		? `export { ${match[1]} as default } from "../named";\n`
+		: undefined;
+}
+
+/** The typings with every file written out, stubs included. */
+export function expandTypings(typings: ProjectTypings): ProjectTypings {
+	const files = { ...typings.files };
+	for (const file of Object.values(typings.modules)) {
+		const stub = files[file] === undefined ? namedStub(file) : undefined;
+		if (stub !== undefined) files[file] = stub;
+	}
+	return { ...typings, files };
 }
 
 /** Valid Apex method names that cannot name a JavaScript constant. */
@@ -171,6 +214,38 @@ function renderMethod(
 		[signatures.indexOf("("), signatures.indexOf("new (")],
 	);
 	writer.line(`export default ${name};`);
+	writer.finish(files);
+}
+
+/** What each kind of named metadata is at run time. */
+const NAMED_TYPES: Record<NamedKind, string> = {
+	label: "string",
+	customPermission: "boolean",
+	resource: "string",
+	channel: "object",
+};
+
+function renderNamed(
+	path_: string,
+	definitions: ReadonlyArray<IndexedNamed & { readonly namespace: string }>,
+	files: Record<string, string>,
+) {
+	const writer = new Writer(path_);
+	for (const definition of definitions) {
+		if (definition.value !== undefined) {
+			// The label's text, for hover. A comment cannot contain its own end.
+			const text = definition.value.replace(/\*\//g, "*\\/").split("\n");
+			writer.line(
+				["/**", ...text.map((line) => ` * ${line}`), " */"].join("\n"),
+			);
+		}
+		writer.mapped(
+			"export declare const ",
+			namedExport(moduleOf(definition, definition.namespace)),
+			`: ${NAMED_TYPES[definition.kind]};`,
+			{ file: definition.file, position: definition.position },
+		);
+	}
 	writer.finish(files);
 }
 

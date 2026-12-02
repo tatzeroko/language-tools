@@ -6,6 +6,15 @@ import { LwcIndex } from "./lwc/lwc-index";
 import { LinkIndex } from "./metadata/link-index";
 import { metadataKind } from "./metadata/links";
 import {
+	labelUsesInApex,
+	type NamedKind,
+	type NamedUse,
+	namedKindOf,
+	namedModule,
+	namedUsesInMarkup,
+} from "./metadata/named";
+import { type IndexedNamed, NamedIndex } from "./metadata/named-index";
+import {
 	isDescribeFile,
 	isSObjectFile,
 	SObjectIndex,
@@ -54,6 +63,7 @@ const NO_PROJECT: SalesforceProject = {
 const SCHEMA_MODULE = "@salesforce/schema/";
 
 type Symbol_ =
+	| { readonly kind: "named"; readonly definition: IndexedNamed }
 	| { readonly kind: "type"; readonly owner: IndexedType }
 	| {
 			readonly kind: "member";
@@ -70,9 +80,11 @@ export class SemanticWorkspace {
 	readonly lwc = new LwcIndex(this.model);
 	readonly sobjects = new SObjectIndex(this.model);
 	readonly links = new LinkIndex();
+	readonly named = new NamedIndex(this.model);
 
 	setModel(model: WorkspaceModel) {
 		this.model = model;
+		this.named.setModel(model);
 		this.apex.setModel(model);
 		this.lwc.setModel(model);
 		this.sobjects.setModel(model);
@@ -82,6 +94,8 @@ export class SemanticWorkspace {
 	update(path: string, text: string): boolean {
 		const file = normalizePath(path);
 		if (metadataKind(file) !== undefined) this.links.update(file, text);
+		// Generated declarations include a module per definition.
+		if (this.named.update(file, text)) return true;
 		if (isDescribeFile(file)) {
 			this.sobjects.update(file, text);
 			return true;
@@ -103,6 +117,7 @@ export class SemanticWorkspace {
 		this.sobjects.remove(path);
 		this.lwc.remove(path);
 		this.links.remove(path);
+		this.named.remove(path);
 	}
 
 	*paths(): Generator<string> {
@@ -110,6 +125,7 @@ export class SemanticWorkspace {
 		yield* this.lwc.paths();
 		yield* this.sobjects.paths();
 		yield* this.links.paths();
+		yield* this.named.paths();
 	}
 
 	/** Module a script's name refers to, at its import or at a use of its binding. */
@@ -146,6 +162,8 @@ export class SemanticWorkspace {
 		if (symbols.length === 0 || names.size > 1)
 			return { references: [], undecided: [], complete: false };
 		const [symbol] = symbols;
+		if (symbol.kind === "named")
+			return this.namedReferences(symbols, file, text, readText);
 		const references: Reference[] = this.lwcUses(symbols).map((span) => ({
 			...span,
 			certain: true,
@@ -338,7 +356,7 @@ export class SemanticWorkspace {
 					add(`method:*.${member.name}`, project, false, (use) =>
 						this.auraController(use, owner.type.name),
 					);
-			} else {
+			} else if (symbol.kind === "field") {
 				const object =
 					/\/objects\/([^/]+)\//.exec(file)?.[1] ??
 					/([^/]+)\.cls$/.exec(file)?.[1];
@@ -362,6 +380,126 @@ export class SemanticWorkspace {
 			.some((use) => use.file.startsWith(bundle));
 	}
 
+	/** Definitions a use names, from where it is written. */
+	private namedOf(use: NamedUse, file: string): Symbol_[] {
+		return this.named
+			.resolve(use.kind, use.namespace, use.name, file)
+			.map(namedSymbol);
+	}
+
+	/** `Label` in Apex is the platform's unless the workspace declares a type of that name. */
+	private labelIsPlatform(file: string): boolean {
+		return this.apex.resolveType("Label", file).length === 0;
+	}
+
+	/** Uses of labels, permissions, resources and channels. */
+	private async namedReferences(
+		symbols: ReadonlyArray<Symbol_>,
+		file: string,
+		text: string,
+		readText: (file: string) => Promise<string | undefined>,
+	): Promise<ReferenceReport> {
+		const targets = new Set(symbols.map(keyOf));
+		const definitions = symbols.flatMap((s) =>
+			s.kind === "named" ? [s.definition] : [],
+		);
+		const [{ kind, name }] = definitions;
+		const means = (use: NamedUse, from: string) =>
+			this.named
+				.resolve(use.kind, use.namespace, use.name, from)
+				.some((d) => targets.has(keyOf(namedSymbol(d))));
+		const out = new Map<string, Reference>();
+		const add = (span: Span, certain: boolean) => {
+			const key = `${span.file}\0${span.offset}`;
+			if (out.get(key)?.certain) return;
+			out.set(key, { ...span, certain, relation: "direct" });
+		};
+		for (const use of this.lwc.uses((module, project) => {
+			const named = namedModule(module);
+			return (
+				named !== undefined &&
+				means(
+					{ ...named, offset: 0, length: 0, certain: true },
+					`${project.root}/_`,
+				)
+			);
+		})) {
+			const at = namedModule(
+				(await readText(use.file))?.slice(
+					use.offset,
+					use.offset + use.length,
+				) ?? "",
+			)?.at;
+			add(
+				at === undefined
+					? use
+					: {
+							file: use.file,
+							offset: use.offset + at,
+							length: use.length - at,
+						},
+				true,
+			);
+		}
+		const namespaces = new Set([
+			"",
+			"c",
+			...definitions.map((d) => d.project.namespace.toLowerCase()),
+		]);
+		for (const namespace of namespaces)
+			for (const use of this.links.usesOf(
+				`${kind}:${namespace}.${name.toLowerCase()}`,
+			))
+				if (
+					means(
+						{
+							kind,
+							...(namespace ? { namespace } : {}),
+							name,
+							offset: 0,
+							length: 0,
+							certain: true,
+						},
+						use.file,
+					)
+				)
+					add(use, use.certain);
+		const undecided: Span[] = [];
+		let complete = kind === "label" || kind === "channel";
+		if (kind === "label") {
+			const scanned = new Set<string>();
+			for (const candidate of [
+				...this.apex.filesMentioning(name),
+				...this.apex.filesMentioning("Label"),
+			]) {
+				if (scanned.has(candidate) || !this.labelIsPlatform(candidate))
+					continue;
+				scanned.add(candidate);
+				const source = candidate === file ? text : await readText(candidate);
+				if (source === undefined) continue;
+				const { uses, dynamic } = labelUsesInApex(source);
+				for (const use of uses)
+					if (
+						use.name.toLowerCase() === name.toLowerCase() &&
+						means(use, candidate)
+					)
+						add(
+							{ file: candidate, offset: use.offset, length: use.length },
+							use.certain,
+						);
+				for (const at of dynamic) {
+					undecided.push({
+						file: candidate,
+						offset: at,
+						length: "Label".length,
+					});
+					complete = false;
+				}
+			}
+		}
+		return { references: [...out.values()], undecided, complete };
+	}
+
 	resolver(file: string, text: string): FileResolver {
 		return new FileResolver(
 			this.apex,
@@ -374,15 +512,32 @@ export class SemanticWorkspace {
 	}
 
 	private symbolsAt(file: string, text: string, offset: number): Symbol_[] {
+		if (namedKindOf(file) !== undefined) {
+			// The text asked about may be unsaved.
+			const index = new NamedIndex(this.model);
+			index.update(file, text);
+			return index.at(file, offset).map(namedSymbol);
+		}
 		if (isDescribeFile(file)) return this.fieldSymbolsIn(file, offset);
-		if (isApexFile(file))
-			return this.resolver(file, text)
+		if (isApexFile(file)) {
+			const found = this.resolver(file, text)
 				.at(offset)
 				.references.flatMap((reference) => this.toSymbol(reference));
+			if (found.length > 0 || !this.labelIsPlatform(file)) return found;
+			const use = labelUsesInApex(text).uses.find((u) => covers(u, offset));
+			return use ? this.namedOf(use, file) : [];
+		}
 		const project = this.model.projectOf(file);
 		if (!project) return [];
+		const named = namedUsesInMarkup(text).find((u) => covers(u, offset));
+		// A formula of a field names labels too.
+		if (named) return this.namedOf(named, file);
 		if (isSObjectFile(file)) return this.fieldSymbolsIn(file, offset);
-		if (!isLwcFile(file)) return [];
+		if (!isLwcFile(file)) {
+			// A module name in a string, as Jest tests mock them.
+			const quoted = moduleStringAt(text, offset);
+			return quoted ? this.module(quoted, project) : [];
+		}
 		// Facts of the text asked about, which may be unsaved.
 		const index = new LwcIndex(this.model);
 		index.update(file, text);
@@ -404,6 +559,11 @@ export class SemanticWorkspace {
 				? [{ kind: "member", owner: found.indexed, member: found.method }]
 				: [];
 		}
+		const named = namedModule(module);
+		if (named)
+			return this.named
+				.resolve(named.kind, named.namespace, named.name, `${project.root}/_`)
+				.map(namedSymbol);
 		if (module.startsWith(SCHEMA_MODULE))
 			return this.schema(module.slice(SCHEMA_MODULE.length), project);
 		const file = this.lwc.components(project).get(module);
@@ -497,6 +657,16 @@ export class SemanticWorkspace {
 	}
 }
 
+const namedSymbol = (definition: IndexedNamed): Symbol_ => ({
+	kind: "named",
+	definition,
+});
+
+const covers = (use: { offset: number; length: number }, offset: number) =>
+	use.offset <= offset && offset <= use.offset + use.length;
+
+export type { NamedKind };
+
 const fieldSymbol = (field: {
 	file: string;
 	offset: number;
@@ -529,12 +699,17 @@ function spanOf(symbol: Symbol_): Span {
 			return { file: symbol.file, offset: 0, length: 0 };
 		case "field":
 			return symbol.span;
+		case "named": {
+			const { file, offset, length } = symbol.definition;
+			return { file, offset, length };
+		}
 	}
 }
 
 const nameOf = (symbol: Symbol_): string => {
 	if (symbol.kind === "type") return symbol.owner.type.name;
 	if (symbol.kind === "member") return symbol.member.name;
+	if (symbol.kind === "named") return symbol.definition.name;
 	return symbol.kind === "field" ? symbol.name : symbol.file;
 };
 
@@ -562,6 +737,18 @@ function importAt(
 	if (/\.\s*[\w$]*$/.test(before)) return undefined;
 	const word = wordAt(text, offset);
 	return imports.find((item) => item.local === word);
+}
+
+/** A `@salesforce/...` or `c/...` module name in quotes around an offset. */
+function moduleStringAt(text: string, offset: number): string | undefined {
+	const start = Math.max(0, offset - 200);
+	for (const m of text
+		.slice(start, offset + 200)
+		.matchAll(/(["'])((?:@salesforce|c)\/[^"'\n]+)\1/g)) {
+		const from = start + m.index + 1;
+		if (from <= offset && offset <= from + m[2].length) return m[2];
+	}
+	return undefined;
 }
 
 function wordAt(text: string, offset: number): string {

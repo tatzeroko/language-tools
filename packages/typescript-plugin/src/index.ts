@@ -63,12 +63,11 @@ function init({ typescript }: { typescript: typeof ts }) {
 					};
 				});
 		}
-		// An ambient declaration beats any resolution, so the sfdx stubs must go.
+		// An ambient declaration beats any resolution, so the sfdx stubs must go
+		// where ours declare the same modules from the same source.
 		const scriptFileNames = host.getScriptFileNames.bind(host);
 		host.getScriptFileNames = () =>
-			scriptFileNames().filter(
-				(file) => !file.includes(SFDX_APEX_STUBS) || !virtual.covers(file),
-			);
+			scriptFileNames().filter((file) => !isReplacedStub(file));
 		mergeDefinitions(info.languageService);
 		return info.languageService;
 	}
@@ -99,6 +98,20 @@ function mergeDefinitions(service: ts.LanguageService) {
 		const result = withSpan(...args);
 		return result && { ...result, definitions: first(result.definitions) };
 	};
+}
+
+/** Salesforce's generated stubs, by the module prefix they declare. */
+const STUBS: ReadonlyArray<[RegExp, string]> = [
+	[/\/customlabels\.d\.ts$/, "@salesforce/label/"],
+	[/\.resource\.d\.ts$/, "@salesforce/resourceUrl/"],
+	[/\.messageChannel\.d\.ts$/, "@salesforce/messageChannel/"],
+];
+
+function isReplacedStub(file: string): boolean {
+	if (!file.includes(SFDX_STUBS)) return false;
+	if (file.includes(SFDX_APEX_STUBS)) return virtual.covers(file);
+	const prefix = STUBS.find(([pattern]) => pattern.test(file))?.[1];
+	return prefix !== undefined && virtual.declares(file, prefix);
 }
 
 const replaceable = ({

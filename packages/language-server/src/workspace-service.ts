@@ -4,6 +4,7 @@ import {
 	isInside,
 	isNamedByPath,
 	isRelevantPath,
+	namedKindOf,
 	normalizePath,
 	type ProjectTypings,
 	SemanticWorkspace,
@@ -163,7 +164,13 @@ export class WorkspaceService {
 		const scan = await scanWorkspace(this.options.roots);
 		const workspace = new SemanticWorkspace();
 		workspace.setModel(scan.model);
-		const files = [...scan.apexFiles, ...scan.lwcFiles, ...scan.sobjectFiles];
+		const files = [
+			...scan.apexFiles,
+			...scan.lwcFiles,
+			...scan.sobjectFiles,
+			// Labels and the like are declarations too, so they load first.
+			...scan.linkFiles.filter((file) => namedKindOf(file) !== undefined),
+		];
 		await this.load(workspace, files);
 		for (const [file, text] of this.open) workspace.update(file, text);
 		this.workspace = workspace;
@@ -213,9 +220,9 @@ export class WorkspaceService {
 
 	private publish() {
 		if (this.disposed) return;
-		const { model, apex: index, lwc, sobjects } = this.workspace;
+		const { model, apex: index, lwc, sobjects, named } = this.workspace;
 		const projects = model.projects.map((project) =>
-			generateTypings({ model, index, lwc, sobjects }, project),
+			generateTypings({ model, index, lwc, sobjects, named }, project),
 		);
 		const state = JSON.stringify(projects);
 		if (state === this.published) return;

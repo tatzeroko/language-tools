@@ -66,6 +66,12 @@ export class VirtualFiles {
 		for (const project of projects)
 			for (const [path, content] of Object.entries(project.files))
 				if (isVirtual(path)) files.set(path, content);
+		// Labels and the like come as one file; each module re-exports from it.
+		for (const project of projects)
+			for (const path of Object.values(project.modules)) {
+				const stub = files.has(path) ? undefined : namedStub(path);
+				if (stub !== undefined) files.set(path, stub);
+			}
 		const changed = [...files].flatMap(([path, content]) => {
 			const before = this.files.get(path);
 			return before !== undefined && before !== content ? [path] : [];
@@ -91,6 +97,15 @@ export class VirtualFiles {
 
 	resolve(module: string, containingFile: string): string | undefined {
 		return this.projectOf(containingFile)?.modules.get(module);
+	}
+
+	/** Whether a file's project has generated declarations for a module prefix. */
+	declares(file: string, prefix: string): boolean {
+		const modules = this.projectOf(file)?.modules;
+		if (!modules) return false;
+		for (const module of modules.keys())
+			if (module.startsWith(prefix)) return true;
+		return false;
 	}
 
 	/** Whether a file belongs to a project with generated declarations. */
@@ -140,3 +155,11 @@ const isVirtual = (path: string) => path.includes(VIRTUAL_FOLDER);
 
 const moduleState = (projects: ReadonlyArray<Project>) =>
 	JSON.stringify(projects.map(({ root, modules }) => [root, ...modules]));
+
+/** Must match namedStub in @tatzeroko/core. */
+function namedStub(path: string): string | undefined {
+	const match = /\/\.tatzeroko-virtual\/named\/([\w$]+)\.d\.ts$/.exec(path);
+	return match
+		? `export { ${match[1]} as default } from "../named";\n`
+		: undefined;
+}

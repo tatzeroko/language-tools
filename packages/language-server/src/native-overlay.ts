@@ -2,6 +2,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
+	expandTypings,
 	normalizePath,
 	originalPosition,
 	type ProjectTypings,
@@ -103,7 +104,9 @@ export class NativeOverlay {
 
 	setTypings(projects: ReadonlyArray<ProjectTypings>) {
 		this.projects = [...projects].sort((a, b) => b.root.length - a.root.length);
-		this.files = new Map(projects.flatMap((p) => Object.entries(p.files)));
+		this.files = new Map(
+			projects.flatMap((p) => Object.entries(expandTypings(p).files)),
+		);
 		this.stale = true;
 	}
 

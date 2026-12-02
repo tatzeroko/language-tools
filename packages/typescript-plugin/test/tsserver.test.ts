@@ -261,6 +261,58 @@ describe("plugin in tsserver", () => {
 		expect(await go(3, 6)).toEqual(["Ctl.cls:6:48"]);
 	}, 30000);
 
+	it("replaces Salesforce's label stubs with labels that lead to their XML", async () => {
+		const w = at("w").replace(/\\/g, "/");
+		const labels =
+			"<CustomLabels>\n  <labels>\n    <fullName>Hi</fullName>\n    <value>Hello there</value>\n  </labels>\n</CustomLabels>\n";
+		const labelFile = write("w/labels/CustomLabels.labels-meta.xml", labels);
+		// What Salesforce's LWC extension writes: ambient, typed, but leading nowhere.
+		write(
+			"w/.sfdx/typings/lwc/customlabels.d.ts",
+			'declare module "@salesforce/label/c.Hi" { var Hi: string; export default Hi; }\ndeclare module "@salesforce/label/c.Gone" { var Gone: string; export default Gone; }',
+		);
+		const ws = new SemanticWorkspace();
+		ws.setModel(
+			new WorkspaceModel([
+				parseProject(
+					`${w}/sfdx-project.json`,
+					'{"packageDirectories":[{"path":"."}]}',
+				),
+			]),
+		);
+		ws.update(labelFile.replace(/\\/g, "/"), labels);
+		const typings = generateTypings(
+			{
+				model: ws.model,
+				index: ws.apex,
+				sobjects: ws.sobjects,
+				lwc: ws.lwc,
+				named: ws.named,
+			},
+			ws.model.projects[0],
+		);
+		const file = write(
+			"w/app/lwc/main/main.js",
+			'import HI from "@salesforce/label/c.Hi";\nconst n = HI.length;\nconst x = HI.gone;\n',
+		);
+		server.send("open", { file });
+		await server.ask("configurePlugin", {
+			pluginName: "@tatzeroko/typescript-plugin",
+			configuration: { projects: [typings] },
+		});
+		// `string`, not `any`: a property strings lack is an error.
+		expect(await errors(file)).toEqual([2339]);
+		const quick = await server.ask("quickinfo", { file, line: 1, offset: 9 });
+		expect(quick.body.documentation).toContain("Hello there");
+		const go = (await server.ask("definition", { file, line: 1, offset: 9 }))
+			.body as Array<{ file: string; start: { line: number; offset: number } }>;
+		expect(
+			go.map(
+				(d) => `${path.basename(d.file)}:${d.start.line}:${d.start.offset}`,
+			),
+		).toEqual(["CustomLabels.labels-meta.xml:3:15"]);
+	}, 30000);
+
 	it("uses a configuration sent before any project exists", async () => {
 		await push("string");
 		expect(await errors(open())).toEqual([2322]);

@@ -1,6 +1,7 @@
 import type { Dirent } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { metadataKind } from "../metadata/links";
+import { namedKindOf } from "../metadata/named";
 import { isDescribeFile, isSObjectFile } from "../metadata/sobject-index";
 import { parseProject, type SalesforceProject, WorkspaceModel } from "./model";
 import { normalizePath } from "./paths";
@@ -45,7 +46,8 @@ export function isRelevantPath(root: string, file: string): boolean {
 		isApexFile(name) ||
 		isLwcFile(path) ||
 		isSObjectFile(path) ||
-		metadataKind(path) !== undefined
+		metadataKind(path) !== undefined ||
+		namedKindOf(path) !== undefined
 	);
 }
 
@@ -82,7 +84,8 @@ export async function scanWorkspace(
 				continue;
 			}
 			if (!entry.isFile()) continue;
-			if (metadataKind(path) !== undefined) linkFiles.push(path);
+			if (metadataKind(path) !== undefined || namedKindOf(path) !== undefined)
+				linkFiles.push(path);
 			if (entry.name === "sfdx-project.json") manifests.push(path);
 			else if (isApexFile(entry.name)) apexFiles.push(path);
 			else if (isLwcFile(path)) lwcFiles.push(path);
