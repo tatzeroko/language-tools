@@ -21,9 +21,18 @@ def expect(path, tree):
             if tag(e) == "objectPermissions" and kid(e, "object"): out.add("object:" + kid(e, "object"))
     elif kind == "layout":
         obj = name.split("-")[0]
+        # Fields of a related list belong to the list's child object, which a custom
+        # list names as Child.Lookup; standard lists do not say, so they are left out.
+        in_lists = set()
+        for rl in tree.iter():
+            if tag(rl) != "relatedLists": continue
+            child = (kid(rl, "relatedList") or "").split(".")
+            for c in rl:
+                in_lists.add(id(c))
+                if tag(c) == "fields" and len(child) == 2 and re.fullmatch(r"\w+", clean(c.text)): out.add(f"field:{child[0]}.{clean(c.text)}")
         for e in tree.iter():
             v = clean(e.text)
-            if tag(e) in ("field", "fields") and re.fullmatch(r"\w+", v): out.add(f"field:{obj}.{v}")
+            if tag(e) in ("field", "fields") and id(e) not in in_lists and re.fullmatch(r"\w+", v): out.add(f"field:{obj}.{v}")
             if tag(e) == "relatedList" and v: out.add("field:" + v)
             if tag(e) == "targetObject" and v: out.add("object:" + v)
     elif kind == "flow":

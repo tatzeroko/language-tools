@@ -152,9 +152,16 @@ const fieldsOf =
 	(object: (path: string) => string | undefined): Reader =>
 	(text, path, emit) => {
 		const owner = object(path);
-		leaves(text, (tag, value, offset) => {
+		// A related list's fields belong to its child object, named after them.
+		const listed: Array<{ value: string; offset: number; list: Node_ }> = [];
+		leaves(text, (tag, value, offset, parents) => {
 			if (/^(?:field|fields|columns|valueField|masterLabelField)$/.test(tag)) {
-				if (/^[\w%]+$/.test(value))
+				if (!/^[\w%]+$/.test(value)) return;
+				const list = [...parents]
+					.reverse()
+					.find((parent) => parent.tag === "relatedLists");
+				if (list) listed.push({ value, offset, list });
+				else
 					emit(
 						"field",
 						`${owner ?? "*"}.${value}`,
@@ -163,7 +170,9 @@ const fieldsOf =
 					);
 			} else if (/formula|filter/i.test(tag))
 				possibleFields(decode(value), offset, owner, emit);
-			else if (tag === "relatedList") emit("field", value, offset, true);
+			// Only `Child__c.Lookup__c` names a field; standard lists name none.
+			else if (tag === "relatedList" && value.includes("."))
+				emit("field", value, offset, true);
 			else if (/^(?:lightningComponent|lightningWebComponent|lwc)$/.test(tag))
 				emit(
 					"component",
@@ -173,6 +182,14 @@ const fieldsOf =
 				);
 			else if (tag === "targetObject") emit("object", value, offset, true);
 		});
+		for (const { value, offset, list } of listed) {
+			// `Child__c.Lookup__c` names the child; standard lists such as
+			// RelatedContactList do not, so their fields stay untyped.
+			const child = /^([\w%]+)\.[\w%]+$/.exec(
+				list.values.get("relatedList") ?? "",
+			)?.[1];
+			emit("field", `${child ?? "*"}.${value}`, offset, child !== undefined);
+		}
 	};
 
 const layoutObject = (path: string) =>

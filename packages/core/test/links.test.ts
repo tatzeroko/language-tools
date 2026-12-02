@@ -30,6 +30,20 @@ describe("metadataLinks", () => {
 		).toEqual(["field:a__c.b__c B__c", "field:a__c.c__c %%%NAMESPACE%%%C__c"]);
 	});
 
+	it("gives a related list's fields to its child object", () => {
+		expect(
+			links(
+				"/w/layouts/Log__c-Log Layout.layout-meta.xml",
+				"<Layout><layoutItems><field>Name__c</field></layoutItems><relatedLists><fields>Message__c</fields><relatedList>LogEntry__c.Log__c</relatedList></relatedLists><relatedLists><fields>NAME</fields><relatedList>RelatedContactList</relatedList></relatedLists></Layout>",
+			),
+		).toEqual([
+			"field:log__c.name__c Name__c",
+			"field:logentry__c.log__c LogEntry__c.Log__c",
+			"field:logentry__c.message__c Message__c",
+			"field:*.name NAME ?",
+		]);
+	});
+
 	it("reads flows, with the object stated after the fields", () => {
 		expect(
 			links(
