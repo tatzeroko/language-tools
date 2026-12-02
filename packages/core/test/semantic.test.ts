@@ -191,6 +191,7 @@ describe("names without a receiver", () => {
 		List<Svc> all = new List<Svc>();
 		Svc local;
 	}
+	void g(Svc svc) { Svc copy = svc; }
 }`,
 	});
 
@@ -204,6 +205,14 @@ describe("names without a receiver", () => {
 	it("still reads types in declarations and generics", () => {
 		for (const needle of ["Svc> all", "Svc>()", "Svc local"])
 			expect(define(file, needle)).toEqual(["Svc.cls:1 Svc"]);
+	});
+
+	it("reads a type before a variable of the same name", () => {
+		// Apex names are case-insensitive: `Svc svc` declares a type, then a name.
+		expect(define(file, "Svc svc)")).toEqual(["Svc.cls:1 Svc"]);
+		expect(define(file, "Svc copy")).toEqual(["Svc.cls:1 Svc"]);
+		// The use is the variable, which is not navigated, and not the class.
+		expect(define(file, "svc; }")).toEqual([]);
 	});
 });
 

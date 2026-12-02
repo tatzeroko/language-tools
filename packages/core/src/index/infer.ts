@@ -306,19 +306,6 @@ export class FileResolver {
 		// `index < size` is a comparison unless a whole type can be read.
 		const isGeneric = next === LT && this.typeEnd(token) > token + 1;
 		if (previous !== "new" && !isGeneric) {
-			const variable = this.isTypeArgument(token)
-				? undefined
-				: this.variable(name, token);
-			if (variable)
-				return {
-					references: [
-						{
-							kind: "variable",
-							offset: variable.offset,
-							use: { type: variable.type, file: this.file },
-						},
-					],
-				};
 			// `Type name`, but not `:bind LIMIT 1`, `insert rec as user` and the like.
 			const isTypePosition =
 				this.isTypeArgument(token) ||
@@ -329,6 +316,19 @@ export class FileResolver {
 					!NOT_A_TYPE.has(this.word(token + 1)) &&
 					!NOT_A_TYPE.has(previous) &&
 					this.kind(token - 1) !== COLON);
+			// A type is read before a variable of the same name: Apex names are
+			// case-insensitive, so `Svc svc` declares `svc` of type `Svc`.
+			const variable = isTypePosition ? undefined : this.variable(name, token);
+			if (variable)
+				return {
+					references: [
+						{
+							kind: "variable",
+							offset: variable.offset,
+							use: { type: variable.type, file: this.file },
+						},
+					],
+				};
 			if (!isTypePosition)
 				for (const type of this.enclosingTypes(this.tokens.start[token])) {
 					const found = this.memberReferences(
