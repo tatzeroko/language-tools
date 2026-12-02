@@ -59,9 +59,10 @@
 		"package": "pnpm run check-types && pnpm run lint && node esbuild.mjs --production",
 		"check-types": "tsc --noEmit",
 		"lint": "biome check ./src",
-		"test": "pnpm run test:compile && vscode-test --label default",
-		"test:native": "pnpm run test:compile && vscode-test --label native",
-		"test:coexistence": "pnpm run test:compile && vscode-test --label coexistence"
+		"test": "pnpm run test:compile && node scripts/vscode-test.mjs default",
+		"test:native": "pnpm run test:compile && node scripts/vscode-test.mjs native",
+		"test:coexistence": "pnpm run test:compile && node scripts/vscode-test.mjs coexistence",
+		"test:isolation": "node --test scripts/vscode-test.test.mjs"
 	},
 	"dependencies": {
 		"@tatzeroko/language-server": "workspace:*",
@@ -73,10 +74,10 @@
 		"@types/mocha": "^10.0.10",
 		"@types/node": "^25.0.3",
 		"@types/vscode": "^1.100.0",
-		"@vscode/test-cli": "^0.0.12",
-		"@vscode/test-electron": "^2.5.2",
+		"@vscode/test-electron": "^3.1.0",
 		"@vscode/vsce": "^3.7.1",
 		"esbuild": "^0.27.1",
+		"mocha": "^11.8.0",
 		"npm-run-all": "^4.1.5",
 		"typescript": "^5.9.3"
 	}

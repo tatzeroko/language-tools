@@ -6,7 +6,11 @@ import * as path from "node:path";
 import * as vscode from "vscode";
 import { assertTypedProbe } from "../typed-probe";
 
-const fixtureRoot = path.resolve(process.cwd(), "test-fixtures/apex-workspace");
+// The launcher's own copy of test-fixtures/apex-workspace.
+const fixtureRoot = process.env.TZ_TEST_WORKSPACE ?? "";
+if (!fixtureRoot) {
+	throw new Error("TZ_TEST_WORKSPACE is not set");
+}
 const documentPath = path.join(
 	fixtureRoot,
 	"force-app",

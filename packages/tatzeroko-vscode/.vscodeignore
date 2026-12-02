@@ -38,3 +38,5 @@ node_modules/typescript/lib/tsserverlibrary.d.ts
 node_modules/typescript/lib/typescriptServices.js
 node_modules/typescript/lib/typescriptServices.d.ts
 node_modules/typescript/lib/typingsInstaller.js
+scripts/**
+test-fixtures/**
