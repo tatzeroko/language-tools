@@ -62,6 +62,50 @@ describe("WorkspaceModel", () => {
 		]);
 	});
 
+	it("resolves dependencies through aliases and package IDs", () => {
+		const PKG = "0Ho000000000001AAA";
+		const VERSION = "04t000000000002AAA";
+		const model = new WorkspaceModel([
+			project("/a", {
+				packageDirectories: [
+					{
+						path: "app",
+						package: "App",
+						dependencies: [
+							{ package: "Shared@2.0.0-1" },
+							{ package: "04t000000000003" },
+							{ package: "04t000000000009AAA" },
+						],
+					},
+				],
+				packageAliases: {
+					"Shared@2.0.0-1": VERSION,
+					"Renamed@1.0.0-1": "04t000000000003AAA",
+					Broken: "not an id",
+				},
+			}),
+			// Another project of the workspace builds the package under another alias.
+			project("/b", {
+				packageDirectories: [{ path: "src", package: "Common" }],
+				packageAliases: { Common: PKG, "Common@2.0.0-1": VERSION },
+			}),
+		]);
+		const app = model.unitOf("/a/app/A.cls");
+		const common = model.unitOf("/b/src/B.cls");
+		expect(app?.dependencies).toEqual([
+			{ name: "Shared", id: "04t000000000002" },
+			{ name: "Renamed", id: "04t000000000003" },
+			{ name: "04t000000000009AAA", id: "04t000000000009" },
+		]);
+		expect(common?.packageIds).toEqual(
+			new Set(["0Ho000000000001", "04t000000000002"]),
+		);
+		expect(model.visibility(app as never, common as never)).toBe("declared");
+		expect(model.projects.find((p) => p.root === "/a")?.problems).toEqual([
+			"packageAliases Broken is not a package ID",
+		]);
+	});
+
 	it("reports broken manifests without throwing", () => {
 		expect(parseProject("/x/sfdx-project.json", "{").problems).toHaveLength(2);
 		expect(
