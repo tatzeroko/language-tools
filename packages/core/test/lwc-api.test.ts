@@ -77,7 +77,14 @@ describe("component facts", () => {
 	it("maps attributes to the properties they set, but not HTML's own", () => {
 		expect(propertyOfAttribute("record-id")).toBe("recordId");
 		expect(propertyOfAttribute("label")).toBe("label");
-		for (const name of ["class", "onclick", "data-x", "aria-label", "lwc:if"])
+		// HTML's global attributes set a component's members of that name too.
+		expect(propertyOfAttribute("title")).toBe("title");
+		expect(propertyOfAttribute("tabindex")).toBe("tabIndex");
+		expect(propertyOfAttribute("aria-describedby")).toBe("ariaDescribedBy");
+		expect(propertyOfAttribute("for")).toBe("htmlFor");
+		for (const name of ["class", "style", "slot", "key", "exportparts"])
+			expect(propertyOfAttribute(name)).toBeUndefined();
+		for (const name of ["onclick", "data-x", "lwc:if", "for:each"])
 			expect(propertyOfAttribute(name)).toBeUndefined();
 	});
 });

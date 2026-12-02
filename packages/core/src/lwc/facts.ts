@@ -89,15 +89,107 @@ function attributesFrom(text: string, from: number): LwcAttribute[] {
 	return out;
 }
 
-/** The property an attribute sets: `record-id` sets `recordId`. */
-export const propertyOfAttribute = (name: string): string | undefined =>
-	/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name) && !GLOBAL_ATTRIBUTE.test(name)
-		? name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
-		: undefined;
+/**
+ * The property an attribute of a component sets, as the LWC template compiler
+ * maps it: `record-id` sets `recordId`, `tabindex` sets `tabIndex` and
+ * `aria-describedby` sets `ariaDescribedBy`. Undefined for what stays an
+ * attribute (`class`, `style`, `slot`, `key`, `exportparts`, `data-*`),
+ * event handlers and directives.
+ */
+export const propertyOfAttribute = (name: string): string | undefined => {
+	if (
+		!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name) ||
+		NOT_A_PROPERTY.test(name)
+	)
+		return undefined;
+	return (
+		SPECIAL_PROPERTIES.get(name) ??
+		name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+	);
+};
 
-/** HTML's own attributes, events and data attributes, which no `@api` sets. */
-const GLOBAL_ATTRIBUTE =
-	/^(?:class|style|slot|key|id|title|role|lang|dir|hidden|tabindex|accesskey|draggable|part|is|on[a-z]+|data-.*|aria-.*)$/;
+/** Attributes LWC keeps as attributes on a component, and event handlers. */
+const NOT_A_PROPERTY =
+	/^(?:class|style|slot|key|exportparts|on[a-z]+|data-.*)$/;
+
+/** Attributes whose property is not their camel case, after the LWC compiler. */
+const SPECIAL_PROPERTIES = new Map<string, string>([
+	...[
+		"accessKey",
+		"readOnly",
+		"tabIndex",
+		"bgColor",
+		"colSpan",
+		"rowSpan",
+		"contentEditable",
+		"crossOrigin",
+		"dateTime",
+		"formAction",
+		"isMap",
+		"maxLength",
+		"minLength",
+		"noValidate",
+		"useMap",
+	].map((property): [string, string] => [property.toLowerCase(), property]),
+	["for", "htmlFor"],
+	// ARIA reflection: `aria-x` sets `ariaX` with the spec's capitals.
+	...[
+		"ActiveDescendant",
+		"Atomic",
+		"AutoComplete",
+		"Busy",
+		"Checked",
+		"ColCount",
+		"ColIndex",
+		"ColIndexText",
+		"ColSpan",
+		"Controls",
+		"Current",
+		"DescribedBy",
+		"Description",
+		"Details",
+		"Disabled",
+		"ErrorMessage",
+		"Expanded",
+		"FlowTo",
+		"HasPopup",
+		"Hidden",
+		"Invalid",
+		"KeyShortcuts",
+		"Label",
+		"LabelledBy",
+		"Level",
+		"Live",
+		"Modal",
+		"MultiLine",
+		"MultiSelectable",
+		"Orientation",
+		"Owns",
+		"Placeholder",
+		"PosInSet",
+		"Pressed",
+		"ReadOnly",
+		"Relevant",
+		"Required",
+		"RoleDescription",
+		"RowCount",
+		"RowIndex",
+		"RowIndexText",
+		"RowSpan",
+		"Selected",
+		"SetSize",
+		"Sort",
+		"ValueMax",
+		"ValueMin",
+		"ValueNow",
+		"ValueText",
+		"BrailleLabel",
+		"BrailleRoleDescription",
+	].map((name): [string, string] => [
+		`aria-${name.toLowerCase()}`,
+		`aria${name}`,
+	]),
+]);
 
 /**
  * `@api` members of a component script. Comments and the contents of strings
