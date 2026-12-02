@@ -154,7 +154,8 @@ suite("Apex virtual types integration", () => {
 			await activateExtension();
 			const workspace = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
 			assert.ok(workspace, "expected a workspace folder to be open");
-			assert.strictEqual(workspace, fixtureRoot);
+			// Through Uri, as VS Code lower-cases Windows drive letters.
+			assert.strictEqual(workspace, vscode.Uri.file(fixtureRoot).fsPath);
 			await expectApexTyping(fixtureCase.documentUri, fixtureCase.documentPath);
 			if (fixtureCase.assertText) {
 				const document = await vscode.workspace.openTextDocument(
