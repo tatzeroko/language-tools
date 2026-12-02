@@ -15,6 +15,20 @@ const links = (path: string, text: string) =>
 	);
 
 describe("metadataLinks", () => {
+	it("reads the fields of custom metadata records", () => {
+		expect(
+			links(
+				"/w/customMetadata/Route.Default.md-meta.xml",
+				'<CustomMetadata><label>Default</label><values><field>Target__c</field><value xsi:type="xsd:string">Order__c</value></values><values><field>Note__c</field><value xsi:nil="true"/></values></CustomMetadata>',
+			),
+		).toEqual([
+			"field:route__mdt.target__c Target__c",
+			"object:order__c Order__c ?",
+			"field:*.order__c Order__c ?",
+			"field:route__mdt.note__c Note__c",
+		]);
+	});
+
 	it("reads permissions and layouts", () => {
 		expect(
 			links(

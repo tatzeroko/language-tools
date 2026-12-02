@@ -372,8 +372,14 @@ const formulaOf: Reader = (text, path, emit) => {
 };
 
 /** Values of custom metadata records are often names used dynamically. */
-const record: Reader = (text, _path, emit) =>
+const record: Reader = (text, path, emit) => {
+	// `customMetadata/Type.Record.md-meta.xml` is a record of `Type__mdt`.
+	const type = /\/customMetadata\/(\w+)\.[^/]+$/.exec(path)?.[1];
 	leaves(text, (tag, value, offset) => {
+		if (tag === "field" && type !== undefined && /^\w+$/.test(value)) {
+			emit("field", `${type}__mdt.${value}`, offset, true);
+			return;
+		}
 		if (tag !== "value" || !/^[\w.]{3,80}$/.test(value)) return;
 		if (value.endsWith("__c")) {
 			emit("object", value, offset, false);
@@ -386,6 +392,7 @@ const record: Reader = (text, _path, emit) =>
 			);
 		} else if (/^[A-Za-z]\w*$/.test(value)) emit("class", value, offset, false);
 	});
+};
 
 const inObject = fieldsOf(objectInPath);
 
