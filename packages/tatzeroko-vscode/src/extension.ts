@@ -83,6 +83,14 @@ export async function activate(context: vscode.ExtensionContext) {
 			{ scheme: "file", pattern: "**/*.{cls,trigger}" },
 			{ scheme: "file", pattern: "**/lwc/*/*.html" },
 			{ scheme: "file", pattern: "**/*.field-meta.xml" },
+			// Labels and the like, and markup and flows that name them.
+			{
+				scheme: "file",
+				pattern:
+					"**/*.{labels-meta.xml,label-meta.xml,customPermission-meta.xml,resource-meta.xml,messageChannel-meta.xml,flow-meta.xml}",
+			},
+			{ scheme: "file", pattern: "**/aura/*/*.{cmp,app}" },
+			{ scheme: "file", pattern: "**/*.{page,component}" },
 		],
 		initializationOptions: {
 			crossProjectApex: vscode.workspace
