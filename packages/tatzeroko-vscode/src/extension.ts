@@ -13,6 +13,7 @@ import {
 	nativeTypeScriptPath,
 	usesNativeTypeScript,
 } from "./native-typescript";
+import { registerStatus } from "./status";
 
 type ProjectTypings = {
 	readonly root: string;
@@ -123,6 +124,15 @@ export async function activate(context: vscode.ExtensionContext) {
 		);
 	}
 
+	context.subscriptions.push(
+		...registerStatus(context, client, outputChannel, () =>
+			native
+				? "TypeScript 7, with types and answers corrected by Tatzeroko"
+				: usesNativeTypeScript()
+					? "TypeScript 7 without its API: Tatzeroko answers navigation in scripts itself"
+					: "TypeScript with the Tatzeroko plugin",
+		),
+	);
 	client.start();
 }
 

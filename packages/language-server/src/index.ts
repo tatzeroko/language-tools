@@ -59,6 +59,8 @@ export const startServer = () => {
 				void connection.sendNotification("tatzeroko/typings", { projects });
 			},
 			log: (message) => connection.console.error(message),
+			onState: (state) =>
+				void connection.sendNotification("tatzeroko/state", state),
 		});
 		if (options.nativeTypeScript)
 			overlay = new NativeOverlay({
@@ -86,6 +88,16 @@ export const startServer = () => {
 			});
 		void service?.initialize();
 	});
+
+	connection.onRequest("tatzeroko/status", () => ({
+		...service?.status(),
+		node: process.version,
+		options: {
+			crossProjectApex: options.crossProjectApex === true,
+			scriptNavigation: options.scriptNavigation === true,
+			nativeTypeScript: options.nativeTypeScript !== undefined,
+		},
+	}));
 
 	connection.onShutdown(() => {
 		overlay?.dispose();

@@ -63,6 +63,38 @@ describe("WorkspaceService", () => {
 		expect(project()?.modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
 	});
 
+	it("reports counts, timings and manifest problems", async () => {
+		write("other/sfdx-project.json", '{"packageAliases":{"X":"nope"}}');
+		write(
+			"app/labels/CustomLabels.labels-meta.xml",
+			"<CustomLabels><labels><fullName>Hi</fullName></labels></CustomLabels>",
+		);
+		const states: boolean[] = [];
+		const again = new WorkspaceService({
+			roots: [root],
+			onTypings: () => {},
+			onState: ({ indexing }) => states.push(indexing),
+		});
+		await again.initialize();
+		const status = again.status();
+		again.dispose();
+		expect(states).toEqual([true, false]);
+		expect(status).toMatchObject({
+			indexing: false,
+			projects: 2,
+			files: { apex: 1, lwc: 1, metadata: 1 },
+			named: { label: 1 },
+		});
+		expect(status.modules).toBeGreaterThanOrEqual(3);
+		expect(status.lastScan?.files).toBe(3);
+		expect(
+			status.manifests.find((m) => m.root.endsWith("/other"))?.problems,
+		).toEqual([
+			"packageAliases X is not a package ID",
+			"No packageDirectories",
+		]);
+	});
+
 	it("never writes to the workspace", async () => {
 		const before = listing();
 		service.documentChanged(

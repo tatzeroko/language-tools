@@ -19,6 +19,34 @@ export type ServiceOptions = {
 	readonly log?: (message: string) => void;
 	/** Wait after an edit before generating declarations. */
 	readonly delayMs?: number;
+	/** Called when indexing starts and ends. */
+	readonly onState?: (state: IndexState) => void;
+};
+
+export type IndexState = {
+	readonly indexing: boolean;
+	readonly projects: number;
+};
+
+/** What the server knows, for people diagnosing a problem. */
+export type ServiceStatus = IndexState & {
+	readonly manifests: ReadonlyArray<{
+		readonly root: string;
+		readonly namespace: string;
+		readonly packageDirectories: number;
+		readonly problems: ReadonlyArray<string>;
+	}>;
+	readonly files: Readonly<Record<string, number>>;
+	readonly named: Readonly<Record<string, number>>;
+	readonly modules: number;
+	readonly lastScan?: {
+		readonly files: number;
+		/** Until navigation and declarations work. */
+		readonly declarationsMs: number;
+		/** Until metadata references are complete too. */
+		readonly totalMs: number;
+	};
+	readonly memoryMB: { readonly heap: number; readonly rss: number };
 };
 
 const READ_CONCURRENCY = 32;
@@ -33,6 +61,8 @@ export class WorkspaceService {
 	private timer?: ReturnType<typeof setTimeout>;
 	private queue: Promise<void> = Promise.resolve();
 	private disposed = false;
+	private indexing = false;
+	private lastScan: ServiceStatus["lastScan"];
 
 	constructor(private readonly options: ServiceOptions) {}
 
@@ -160,7 +190,65 @@ export class WorkspaceService {
 		}, this.options.delayMs ?? 200);
 	}
 
+	/** Counts, timings and manifest problems. */
+	status(): ServiceStatus {
+		const { model, named } = this.workspace;
+		const files: Record<string, number> = {};
+		for (const file of this.workspace.paths()) {
+			const kind = /\.(cls|trigger)$/i.test(file)
+				? "apex"
+				: /\/lwc\//.test(file)
+					? "lwc"
+					: /\/objects\/|\/sobjects\//.test(file)
+						? "objects"
+						: "metadata";
+			files[kind] = (files[kind] ?? 0) + 1;
+		}
+		const counts: Record<string, number> = {};
+		for (const { kind } of named.all()) counts[kind] = (counts[kind] ?? 0) + 1;
+		const memory = process.memoryUsage();
+		return {
+			indexing: this.indexing,
+			projects: model.projects.length,
+			manifests: model.projects.map((project) => ({
+				root: project.root,
+				namespace: project.namespace,
+				packageDirectories: project.units.length,
+				problems: project.problems,
+			})),
+			files,
+			named: counts,
+			modules: this.typings.reduce(
+				(sum, { modules }) => sum + Object.keys(modules).length,
+				0,
+			),
+			...(this.lastScan ? { lastScan: this.lastScan } : {}),
+			memoryMB: {
+				heap: Math.round(memory.heapUsed / 1048576),
+				rss: Math.round(memory.rss / 1048576),
+			},
+		};
+	}
+
+	private setIndexing(indexing: boolean) {
+		this.indexing = indexing;
+		this.options.onState?.({
+			indexing,
+			projects: this.workspace.model.projects.length,
+		});
+	}
+
 	private async rescan() {
+		const started = performance.now();
+		this.setIndexing(true);
+		try {
+			await this.scanAndLoad(started);
+		} finally {
+			this.setIndexing(false);
+		}
+	}
+
+	private async scanAndLoad(started: number) {
 		const scan = await scanWorkspace(this.options.roots);
 		const workspace = new SemanticWorkspace();
 		workspace.setModel(scan.model);
@@ -175,12 +263,16 @@ export class WorkspaceService {
 		for (const [file, text] of this.open) workspace.update(file, text);
 		this.workspace = workspace;
 		this.publish();
+		const declarationsMs = Math.round(performance.now() - started);
 		// Declarations do not depend on these, so they must not wait for them.
 		const known = new Set(files);
-		await this.load(
-			workspace,
-			scan.linkFiles.filter((file) => !known.has(file)),
-		);
+		const rest = scan.linkFiles.filter((file) => !known.has(file));
+		await this.load(workspace, rest);
+		this.lastScan = {
+			files: files.length + rest.length,
+			declarationsMs,
+			totalMs: Math.round(performance.now() - started),
+		};
 	}
 
 	private async load(

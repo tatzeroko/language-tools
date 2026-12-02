@@ -39,7 +39,14 @@
 					"markdownDescription": "Experimental. Go to definition from Apex to classes in other Salesforce projects of the workspace. Reload the window after changing this."
 				}
 			}
-		}
+		},
+		"commands": [
+			{
+				"command": "tatzeroko.showStatus",
+				"title": "Show Status",
+				"category": "Tatzeroko"
+			}
+		]
 	},
 	"scripts": {
 		"vscode:prepublish": "pnpm run package",
