@@ -10,7 +10,7 @@ permissions: {}
 jobs:
   deploy:
     # Safety guard: only release from the canonical repository.
-    if: github.repository == 'tatzeroko/language-tools'
+    if: github.repository == 'tatzeroko/tatzeroko'
     name: Release Extensions
     runs-on: ubuntu-latest
 

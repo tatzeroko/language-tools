@@ -92,7 +92,7 @@
 	"description": "Experimental, opt-in: one Apex language server per nested Salesforce DX project. Companion to the official Salesforce extensions. Not published.",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/tatzeroko/language-tools"
+		"url": "https://github.com/tatzeroko/tatzeroko"
 	},
 	"extensionDependencies": [],
 	"extensionKind": [
