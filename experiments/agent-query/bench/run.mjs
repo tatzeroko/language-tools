@@ -169,7 +169,13 @@ await Promise.all(
 	Array.from({ length: 3 }, async () => {
 		while (next < jobs.length) {
 			const [t, c] = jobs[next++];
-			const r = await run(t, c);
+			let r = await run(t, c);
+			// A run that cost nothing never reached the model, as when a limit is hit.
+			for (let attempt = 1; !(r.cost > 0) && attempt <= 3; attempt++) {
+				await new Promise((resolve) => setTimeout(resolve, 60000 * attempt));
+				r = await run(t, c);
+			}
+			r.failed = !(r.cost > 0);
 			appendFileSync(out, `${JSON.stringify(r)}\n`);
 			console.log(
 				t.id.padEnd(17),
