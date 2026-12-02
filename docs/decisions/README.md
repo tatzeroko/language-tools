@@ -11,3 +11,4 @@ Corpora: NPSP `f5072b4`, NebulaLogger `b792ac8`, apex-recipes `2b45b37`, fflib `
 | [3](0003-apex-language-server.md) | Salesforce's Apex server stays a separate experiment |
 | [4](0004-resolution-and-references.md) | Resolve expressions and references across languages, and never guess |
 | [5](0005-agents.md) | Semantic answers for coding agents, as a prototype only |
+| [6](0006-shared-core.md) | One shared core, layered by folders, as a proposal |
