@@ -6,6 +6,7 @@ import {
 } from "../apex/facts";
 import { SymbolPool } from "../apex/symbol-pool";
 import type {
+	SalesforceProject,
 	SourceUnit,
 	Visibility,
 	WorkspaceModel,
@@ -132,6 +133,7 @@ export class ApexIndex {
 			.split(".")
 			.map((part) => part.trim().toLowerCase());
 		const unit = this.model.unitOf(from);
+		const project = unit?.project ?? this.model.projectOf(from);
 
 		if (parts.length === 1) {
 			const inner = this.typesIn(from).find(
@@ -144,10 +146,16 @@ export class ApexIndex {
 		const candidates: TypeResolution[] = [];
 		const name = parts[parts.length - 1];
 		for (const candidate of this.byName.get(name) ?? []) {
-			if (!matches(candidate, parts, unit)) continue;
-			const visibility = this.visibilityOf(unit, candidate);
+			if (!matches(candidate, parts, project?.namespace ?? "")) continue;
+			const visibility = this.visibilityOf(unit, project, candidate);
 			if (visibility === undefined) continue;
-			if (visibility === "undeclared" && PLATFORM_NAMES.has(parts[0])) continue;
+			// A class named like a platform type shadows it only where it is
+			// surely deployed: not from undeclared packages, nor into code outside
+			// package directories, which is deployed on its own.
+			const unsure =
+				visibility === "undeclared" ||
+				(unit === undefined && candidate.unit !== undefined);
+			if (unsure && PLATFORM_NAMES.has(parts[0])) continue;
 			candidates.push({ ...candidate, visibility });
 		}
 		if (candidates.length < 2) return candidates;
@@ -344,19 +352,27 @@ export class ApexIndex {
 
 	private visibilityOf(
 		from: SourceUnit | undefined,
-		{ unit, type }: IndexedType,
+		fromProject: SalesforceProject | undefined,
+		{ unit, type, file }: IndexedType,
 	): Visibility | undefined {
-		// Files outside package directories only see their own kind.
-		if (!from || !unit) return from === unit ? "own" : "undeclared";
-		const visibility = this.model.visibility(from, unit);
+		if (!from) {
+			// Code outside package directories belongs to its project as a whole,
+			// as unpackaged source does.
+			const project = unit?.project ?? this.model.projectOf(file);
+			if (project === fromProject) return "own";
+			if (!unit) return "undeclared";
+		} else if (!unit) {
+			return "undeclared";
+		}
+		const visibility = from ? this.model.visibility(from, unit) : "undeclared";
 		if (visibility === "own") return visibility;
 		// A package never contains or depends on unpackaged source.
-		if (from.packageName !== undefined && unit.packageName === undefined)
+		if (from?.packageName !== undefined && unit.packageName === undefined)
 			return undefined;
 		const namespaced = unit.project.namespace !== "";
 		const sameNamespace =
 			unit.project.namespace.toLowerCase() ===
-			from.project.namespace.toLowerCase();
+			(fromProject?.namespace ?? "").toLowerCase();
 		// Managed code exposes global, or NamespaceAccessible within a namespace.
 		if (namespaced && !type.modifiers.includes("global")) {
 			const shared = type.annotations.some(
@@ -416,7 +432,7 @@ const isOverridable = ({ kind, modifiers }: ApexMember) =>
 function matches(
 	{ type, unit }: IndexedType,
 	parts: ReadonlyArray<string>,
-	from: SourceUnit | undefined,
+	fromNamespace: string,
 ): boolean {
 	if (type.kind === "trigger") return false;
 	const namespace = unit?.project.namespace.toLowerCase() ?? "";
@@ -427,9 +443,7 @@ function matches(
 	if (namespace !== "" && path === `${namespace}.${own.join(".")}`) return true;
 	if (path !== own.join(".")) return false;
 	// Unqualified names never cross into a foreign namespace.
-	return (
-		namespace === "" || namespace === from?.project.namespace.toLowerCase()
-	);
+	return namespace === "" || namespace === fromNamespace.toLowerCase();
 }
 
 function contains(sorted: Uint32Array, value: number): boolean {

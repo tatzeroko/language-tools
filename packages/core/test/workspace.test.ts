@@ -136,6 +136,23 @@ describe("ApexIndex", () => {
 		expect(index.resolveType("mgd.Util", from)).toEqual([]);
 	});
 
+	it("reads code outside package directories in its project's namespace", () => {
+		const { index } = monorepo();
+		const at = (name: string) =>
+			index.resolveType(name, "/w/managed/examples/X.cls").map((r) => r.file);
+		// As apex-mockery's recipes use its classes: deployed with the project,
+		// they would be in its namespace.
+		expect(at("Util")).toEqual(["/w/managed/src/Util.cls"]);
+		expect(at("Api")).toEqual(["/w/managed/src/Api.cls"]);
+		// Outside every project, still nothing namespaced without a prefix.
+		expect(index.resolveType("Api", "/elsewhere/X.cls")).toEqual([]);
+		// A project class named like a platform type may not be deployed with
+		// such code (NebulaLogger's name-shadowing Site): no answer, as before.
+		index.update("/w/managed/src/Site.cls", "public class Site {}");
+		expect(at("Site")).toEqual([]);
+		expect(index.resolveType("Site", "/w/managed/src/X.cls")).toHaveLength(1);
+	});
+
 	it("prefers declared dependencies over undeclared packages", () => {
 		const { index } = monorepo();
 		expect(index.resolveType("shared", "/w/pkgs/sales/Sale.cls")).toMatchObject(
