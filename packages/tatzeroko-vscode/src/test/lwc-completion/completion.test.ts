@@ -54,6 +54,33 @@ async function defineAt(file: string, text: string, marker: string) {
 	});
 }
 
+/** Hover texts at `marker` in `text`, one per provider that answered. */
+async function hoverAt(file: string, text: string, marker: string) {
+	const uri = vscode.Uri.file(path.join(root, file));
+	const document = await vscode.workspace.openTextDocument(uri);
+	await vscode.window.showTextDocument(document);
+	const edit = new vscode.WorkspaceEdit();
+	edit.replace(
+		uri,
+		new vscode.Range(0, 0, document.lineCount, 0),
+		`<template>\n\t${text}\n</template>\n`,
+	);
+	await vscode.workspace.applyEdit(edit);
+	const at = new vscode.Position(1, 1 + text.indexOf(marker) + 1);
+	const hovers =
+		(await vscode.commands.executeCommand<vscode.Hover[]>(
+			"vscode.executeHoverProvider",
+			uri,
+			at,
+		)) ?? [];
+	return hovers.map((h) =>
+		h.contents
+			.map((c) => (typeof c === "string" ? c : c.value))
+			.join(" | ")
+			.slice(0, 200),
+	);
+}
+
 const ROOT_HOST = "force-app/main/default/lwc/rootHost/rootHost.html";
 const NESTED_HOST = "nested/src/lwc/nestedHost/nestedHost.html";
 const tags = (labels: string[]) =>
@@ -107,6 +134,26 @@ suite("what Salesforce's LWC extension completes", () => {
 				"nested-card",
 			),
 			nestedAttributeDefinition: await defineAt(
+				NESTED_HOST,
+				'<c-nested-card label="x"></c-nested-card>',
+				"label",
+			),
+			rootTagHover: await hoverAt(
+				ROOT_HOST,
+				'<c-root-card title="x"></c-root-card>',
+				"root-card",
+			),
+			rootAttributeHover: await hoverAt(
+				ROOT_HOST,
+				'<c-root-card title="x"></c-root-card>',
+				"title",
+			),
+			nestedTagHover: await hoverAt(
+				NESTED_HOST,
+				'<c-nested-card label="x"></c-nested-card>',
+				"nested-card",
+			),
+			nestedAttributeHover: await hoverAt(
 				NESTED_HOST,
 				'<c-nested-card label="x"></c-nested-card>',
 				"label",

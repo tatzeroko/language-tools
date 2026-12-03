@@ -4,6 +4,8 @@ import { type ApexReference, FileResolver } from "./index/infer";
 import { type SoqlPlace, soqlAt } from "./index/soql";
 import { type LwcImport, lwcImports, propertyOfAttribute } from "./lwc/facts";
 import { LwcIndex } from "./lwc/lwc-index";
+import { attributeOfProperty } from "./lwc/template-completion";
+import { apiDeclaration } from "./lwc/template-hover";
 import { LinkIndex } from "./metadata/link-index";
 import { metadataKind, metadataLinks } from "./metadata/links";
 import {
@@ -142,6 +144,53 @@ export class SemanticWorkspace {
 		const file = normalizePath(path);
 		if (!isLwcFile(file) || file.endsWith(".html")) return undefined;
 		return importAt(lwcImports(text), text, offset)?.module;
+	}
+
+	/**
+	 * Markdown about a component's tag or an attribute that sets one of its
+	 * `@api` members, in a template. Undefined for built-in elements and
+	 * anything not certain.
+	 */
+	async templateHover(
+		path: string,
+		text: string,
+		offset: number,
+		readText: (file: string) => Promise<string | undefined>,
+	): Promise<string | undefined> {
+		const file = normalizePath(path);
+		if (!file.endsWith(".html")) return undefined;
+		const project = this.model.projectOf(file);
+		const symbols = this.symbolsAt(file, text, offset);
+		if (!project || symbols.length !== 1) return undefined;
+		const [symbol] = symbols;
+		if (symbol.kind === "component") {
+			const module = [...this.lwc.components(project)].find(
+				([, script]) => script === symbol.file,
+			)?.[0];
+			if (!module) return undefined;
+			const [namespace, name] = module.split("/");
+			const tag = `${namespace}-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
+			const attributes = [
+				...new Set(
+					(this.lwc.entry(symbol.file)?.api ?? [])
+						.map(({ name }) => attributeOfProperty(name))
+						.filter((name) => propertyOfAttribute(name) !== undefined),
+				),
+			].sort();
+			const listed =
+				attributes.length > 0
+					? `\n\nAttributes: ${attributes.map((a) => `\`${a}\``).join(", ")}`
+					: "";
+			return `\`\`\`html\n<${tag}>\n\`\`\`\nLightning web component \`${module}\`${listed}`;
+		}
+		if (symbol.kind === "api") {
+			const script = await readText(symbol.component);
+			const found = script && apiDeclaration(script, symbol.span.offset);
+			if (!found) return undefined;
+			const code = `\`\`\`js\n${found.declaration}\n\`\`\``;
+			return found.documentation ? `${code}\n${found.documentation}` : code;
+		}
+		return undefined;
 	}
 
 	/** Targets of the name at an offset. Empty rather than a guess. */

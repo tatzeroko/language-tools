@@ -133,6 +133,12 @@ export class WorkspaceService {
 		return completeInTemplate(lwc, model, file, text, offset);
 	}
 
+	templateHover(file: string, text: string, offset: number) {
+		return this.workspace.templateHover(file, text, offset, (path) =>
+			this.readText(path),
+		);
+	}
+
 	/** Unsaved text of an open file. */
 	openText(file: string): string | undefined {
 		return this.open.get(file);
