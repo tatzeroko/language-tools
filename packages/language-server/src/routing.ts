@@ -11,6 +11,8 @@ export type RoutingOptions = {
 	 * for clients that do not say, which then get every answer.
 	 */
 	readonly officialApex?: boolean;
+	/** Salesforce's LWC extension is installed and answers in templates. */
+	readonly officialLwc?: boolean;
 };
 
 /** What routing needs to know about the workspace. */
@@ -18,7 +20,15 @@ export type ProjectLookup = {
 	sameProject(a: string, b: string): boolean;
 	/** Whether the class of an Apex file is also declared in another project. */
 	nameDeclaredElsewhere(file: string): boolean;
+	/**
+	 * Whether Salesforce's LWC server finds the component in a file: it reads
+	 * one project, the first workspace folder's, not nested ones.
+	 */
+	knownToOfficialLwc?(file: string): boolean;
 };
+
+const LWC_TEMPLATE = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.html$/;
+const LWC_FILE = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.(js|ts|html)$/;
 
 const APEX = /\.(cls|trigger)$/i;
 
@@ -37,6 +47,16 @@ export function isOurs(
 	// templates. Aura's scripts (`$A.get("$Label.c.x")`) have no such plugin.
 	if (/\.(js|ts)$/.test(from) && !/[\\/]aura[\\/]/.test(from))
 		return options.scriptNavigation === true || span.file.endsWith(".html");
+	// Tags and attributes of components it knows, Salesforce's LWC server
+	// answers; ours would repeat its answer.
+	if (
+		options.officialLwc === true &&
+		LWC_TEMPLATE.test(from) &&
+		LWC_FILE.test(span.file) &&
+		projects?.knownToOfficialLwc?.(from) === true &&
+		projects.knownToOfficialLwc(span.file)
+	)
+		return false;
 	if (!APEX.test(from) || !APEX.test(span.file)) return true;
 	if (projects?.sameProject(from, span.file) === false)
 		return options.crossProjectApex === true;

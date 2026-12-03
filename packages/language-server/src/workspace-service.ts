@@ -169,6 +169,20 @@ export class WorkspaceService {
 			.some((declaration) => model.projectOf(declaration.file) !== own);
 	}
 
+	/**
+	 * Salesforce's LWC server reads the first workspace folder's
+	 * `sfdx-project.json` and finds components in its package directories.
+	 */
+	knownToOfficialLwc(file: string): boolean {
+		const { model } = this.workspace;
+		const first = this.options.roots[0];
+		return (
+			first !== undefined &&
+			model.projectOf(file)?.root === normalizePath(first) &&
+			model.unitOf(file) !== undefined
+		);
+	}
+
 	sameProject(a: string, b: string): boolean {
 		const { model } = this.workspace;
 		return model.projectOf(a) === model.projectOf(b);

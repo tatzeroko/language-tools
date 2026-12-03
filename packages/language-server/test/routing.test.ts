@@ -5,6 +5,8 @@ const span = (file: string) => ({ file, offset: 0, length: 1 });
 const projects = (elsewhere: string[] = []): ProjectLookup => ({
 	sameProject: (a, b) => a.split("/")[1] === b.split("/")[1],
 	nameDeclaredElsewhere: (file) => elsewhere.includes(file),
+	// As if only project /a were Salesforce's LWC server's.
+	knownToOfficialLwc: (file) => file.startsWith("/a/"),
 });
 
 describe("which answers are ours", () => {
@@ -32,6 +34,28 @@ describe("which answers are ours", () => {
 		expect(isOurs({}, projects(), "/a/Use.cls", target)).toBe(false);
 		expect(
 			isOurs({ crossProjectApex: true }, projects(), "/a/Use.cls", target),
+		).toBe(true);
+	});
+
+	it("leaves templates to Salesforce's LWC extension where it knows the component", () => {
+		const options = { officialLwc: true };
+		const tag = span("/a/lwc/card/card.js");
+		expect(isOurs({}, projects(), "/a/lwc/host/host.html", tag)).toBe(true);
+		expect(isOurs(options, projects(), "/a/lwc/host/host.html", tag)).toBe(
+			false,
+		);
+		// Nested and other projects it does not read.
+		expect(
+			isOurs(
+				options,
+				projects(),
+				"/b/lwc/host/host.html",
+				span("/b/lwc/c/c.js"),
+			),
+		).toBe(true);
+		// Labels and Apex from templates it does not answer.
+		expect(
+			isOurs(options, projects(), "/a/lwc/host/host.html", span("/a/L.labels")),
 		).toBe(true);
 	});
 

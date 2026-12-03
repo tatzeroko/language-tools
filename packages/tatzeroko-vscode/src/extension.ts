@@ -107,6 +107,10 @@ export async function activate(context: vscode.ExtensionContext) {
 				vscode.extensions.getExtension(
 					"salesforce.salesforcedx-vscode-apex",
 				) !== undefined,
+			// In templates of the components it finds, so does its LWC server.
+			officialLwc:
+				vscode.extensions.getExtension("salesforce.salesforcedx-vscode-lwc") !==
+				undefined,
 			// Without plugin or middleware, the server adds answers of its own.
 			scriptNavigation: usesNativeTypeScript() && !native,
 			nativeTypeScript: native ? nativeTypeScriptPath() : undefined,

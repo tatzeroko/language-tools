@@ -92,6 +92,7 @@ export const startServer = () => {
 		options: {
 			crossProjectApex: options.crossProjectApex === true,
 			officialApex: options.officialApex === true,
+			officialLwc: options.officialLwc === true,
 			scriptNavigation: options.scriptNavigation === true,
 			nativeTypeScript: options.nativeTypeScript !== undefined,
 		},

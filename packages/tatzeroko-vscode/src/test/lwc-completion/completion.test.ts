@@ -30,6 +30,30 @@ async function completeAt(file: string, text: string): Promise<string[]> {
 	);
 }
 
+/** Definition answers at `marker` in `text`, as `file:line`, repeats kept. */
+async function defineAt(file: string, text: string, marker: string) {
+	const uri = vscode.Uri.file(path.join(root, file));
+	const document = await vscode.workspace.openTextDocument(uri);
+	await vscode.window.showTextDocument(document);
+	const edit = new vscode.WorkspaceEdit();
+	edit.replace(
+		uri,
+		new vscode.Range(0, 0, document.lineCount, 0),
+		`<template>\n\t${text}\n</template>\n`,
+	);
+	await vscode.workspace.applyEdit(edit);
+	const at = new vscode.Position(1, 1 + text.indexOf(marker) + 1);
+	const answers =
+		(await vscode.commands.executeCommand<
+			(vscode.Location | vscode.LocationLink)[]
+		>("vscode.executeDefinitionProvider", uri, at)) ?? [];
+	return answers.map((a) => {
+		const target = "targetUri" in a ? a.targetUri : a.uri;
+		const range = "targetUri" in a ? a.targetRange : a.range;
+		return `${path.relative(root, target.fsPath)}:${range.start.line}`;
+	});
+}
+
 const ROOT_HOST = "force-app/main/default/lwc/rootHost/rootHost.html";
 const NESTED_HOST = "nested/src/lwc/nestedHost/nestedHost.html";
 const tags = (labels: string[]) =>
@@ -65,6 +89,28 @@ suite("what Salesforce's LWC extension completes", () => {
 			nestedAttributes: (
 				await completeAt(NESTED_HOST, "<c-nested-card ")
 			).filter((l) => /title|record|label/i.test(l)),
+			// Tatzeroko answers these too: a location listed twice means
+			// Salesforce's server answered as well.
+			rootTagDefinition: await defineAt(
+				ROOT_HOST,
+				'<c-root-card title="x"></c-root-card>',
+				"root-card",
+			),
+			rootAttributeDefinition: await defineAt(
+				ROOT_HOST,
+				'<c-root-card title="x"></c-root-card>',
+				"title",
+			),
+			nestedTagDefinition: await defineAt(
+				NESTED_HOST,
+				'<c-nested-card label="x"></c-nested-card>',
+				"nested-card",
+			),
+			nestedAttributeDefinition: await defineAt(
+				NESTED_HOST,
+				'<c-nested-card label="x"></c-nested-card>',
+				"label",
+			),
 		};
 		console.log(`LWC-COMPLETION ${JSON.stringify(report)}`);
 	});
