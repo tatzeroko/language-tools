@@ -209,14 +209,18 @@ export const startServer = () => {
 			const value = service.apexHover(file, text, offset);
 			return value ? { contents: { kind: "markdown", value } } : null;
 		}
-		if (
-			!completesInTemplate(options, service, file) &&
-			!service
+		if (!/\.html$/.test(file)) return null;
+		// Salesforce's LWC server describes the tags of the components it
+		// finds, but not the `@api` member an attribute sets: those are ours
+		// in every template.
+		const ours =
+			completesInTemplate(options, service, file) ||
+			service
 				.definitions(file, text, offset)
-				.some((span) => completesInTemplate(options, service, file, span.file))
-		)
-			return null;
-		const value = await service.templateHover(file, text, offset);
+				.some((span) => completesInTemplate(options, service, file, span.file));
+		const value = await service.templateHover(file, text, offset, {
+			attributesOnly: !ours,
+		});
 		return value ? { contents: { kind: "markdown", value } } : null;
 	});
 

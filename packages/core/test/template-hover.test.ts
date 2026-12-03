@@ -30,11 +30,19 @@ function workspace() {
 	ws.update(CARD, CARD_JS);
 	ws.update(PAGE, PAGE_HTML);
 	const read = async (file: string) => (file === CARD ? CARD_JS : undefined);
-	return (marker: string) =>
-		ws.templateHover(PAGE, PAGE_HTML, PAGE_HTML.indexOf(marker) + 1, read);
+	return (marker: string, attributesOnly = false) =>
+		ws.templateHover(PAGE, PAGE_HTML, PAGE_HTML.indexOf(marker) + 1, read, {
+			attributesOnly,
+		});
 }
 
 describe("templateHover", () => {
+	it("describes only attributes when asked to (beside Salesforce's tag hover)", async () => {
+		const hover = workspace();
+		expect(await hover("c-order-card record", true)).toBeUndefined();
+		expect(await hover("record-id", true)).toContain("@api recordId;");
+	});
+
 	it("shows a component's module and attributes on its tag", async () => {
 		expect(await workspace()("c-order-card record")).toBe(
 			"```html\n<c-order-card>\n```\nLightning web component `c/orderCard`\n\nAttributes: `compact`, `record-id`, `title`",

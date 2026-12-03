@@ -137,9 +137,18 @@ export class WorkspaceService {
 		return this.workspace.apexHover(file, text, offset);
 	}
 
-	templateHover(file: string, text: string, offset: number) {
-		return this.workspace.templateHover(file, text, offset, (path) =>
-			this.readText(path),
+	templateHover(
+		file: string,
+		text: string,
+		offset: number,
+		options: { readonly attributesOnly?: boolean } = {},
+	) {
+		return this.workspace.templateHover(
+			file,
+			text,
+			offset,
+			(path) => this.readText(path),
+			options,
 		);
 	}
 

@@ -157,6 +157,8 @@ export class SemanticWorkspace {
 		text: string,
 		offset: number,
 		readText: (file: string) => Promise<string | undefined>,
+		/** Only attributes: where another server describes the tags. */
+		options: { readonly attributesOnly?: boolean } = {},
 	): Promise<string | undefined> {
 		const file = normalizePath(path);
 		if (!file.endsWith(".html")) return undefined;
@@ -165,6 +167,7 @@ export class SemanticWorkspace {
 		if (!project || symbols.length !== 1) return undefined;
 		const [symbol] = symbols;
 		if (symbol.kind === "component") {
+			if (options.attributesOnly === true) return undefined;
 			const module = [...this.lwc.components(project)].find(
 				([, script]) => script === symbol.file,
 			)?.[0];
