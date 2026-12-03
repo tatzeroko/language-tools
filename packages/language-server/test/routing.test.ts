@@ -11,6 +11,9 @@ const projects = (elsewhere: string[] = []): ProjectLookup => ({
 	nameDeclaredElsewhere: (file) => elsewhere.includes(file),
 	// As if only project /a were Salesforce's LWC server's.
 	knownToOfficialLwc: (file) => file.startsWith("/a/"),
+	// As if /a's package declared a dependency on /c's.
+	declaresDependency: (from, target) =>
+		from.startsWith("/a/") && target.startsWith("/c/"),
 });
 
 describe("which answers are ours", () => {
@@ -39,6 +42,18 @@ describe("which answers are ours", () => {
 		expect(
 			isOurs({ crossProjectApex: true }, projects(), "/a/Use.cls", target),
 		).toBe(true);
+	});
+
+	it("leads into a package the asker's package declares as a dependency", () => {
+		const target = span("/c/Svc.cls");
+		expect(isOurs({}, projects(), "/a/Use.cls", target)).toBe(true);
+		expect(
+			isOurs({ officialApex: true }, projects(), "/a/Use.cls", target),
+		).toBe(true);
+		// Not the other way round.
+		expect(isOurs({}, projects(), "/c/Use.cls", span("/a/Svc.cls"))).toBe(
+			false,
+		);
 	});
 
 	it("leaves templates to Salesforce's LWC extension where it knows the component", () => {

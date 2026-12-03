@@ -52,10 +52,18 @@ const SUITES = {
 		"salesforce.salesforcedx-vscode-core",
 		"salesforce.salesforcedx-vscode-lwc",
 	],
+	// Investigation, not in CI: which Apex definitions cross projects.
+	"apex-cross": [
+		"salesforce.salesforcedx-vscode-core",
+		"salesforce.salesforcedx-vscode-apex",
+	],
 };
 
 /** Suites with a workspace of their own; the rest use apex-workspace. */
-const FIXTURES = { "lwc-completion": "lwc-completion-workspace" };
+const FIXTURES = {
+	"lwc-completion": "lwc-completion-workspace",
+	"apex-cross": "apex-cross-workspace",
+};
 
 function createRoot(label) {
 	// Short: macOS caps the IPC socket path in the profile at 104 bytes.

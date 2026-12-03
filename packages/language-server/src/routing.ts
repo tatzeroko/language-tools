@@ -25,6 +25,12 @@ export type ProjectLookup = {
 	 * one project, the first workspace folder's, not nested ones.
 	 */
 	knownToOfficialLwc?(file: string): boolean;
+	/**
+	 * Whether the package of `from` declares a dependency on the package of
+	 * `target` in its `sfdx-project.json`, so the org compiles one against the
+	 * other.
+	 */
+	declaresDependency?(from: string, target: string): boolean;
 };
 
 const LWC_TEMPLATE = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.html$/;
@@ -59,7 +65,10 @@ export function isOurs(
 		return false;
 	if (!APEX.test(from) || !APEX.test(span.file)) return true;
 	if (projects?.sameProject(from, span.file) === false)
-		return options.crossProjectApex === true;
+		return (
+			options.crossProjectApex === true ||
+			projects.declaresDependency?.(from, span.file) === true
+		);
 	// Within a project, Salesforce's Apex server answers, except where the
 	// same class name in another project may lead it astray.
 	return (
