@@ -1,5 +1,4 @@
 ---
-"@tatzeroko/core": minor
 "@tatzeroko/language-server": minor
 ---
 
