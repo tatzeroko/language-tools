@@ -24,8 +24,8 @@
 	],
 	"exports": {
 		".": {
-			"default": "./dist/index.js",
-			"types": "./dist/index.d.ts"
+			"types": "./dist/index.d.ts",
+			"default": "./dist/index.js"
 		},
 		"./server": {
 			"default": "./bin/server.js"
@@ -38,7 +38,7 @@
 		"node": ">=18"
 	},
 	"scripts": {
-		"build": "tsc && esbuild src/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --outfile=dist/index.js --allow-overwrite",
+		"build": "tsc --emitDeclarationOnly && esbuild src/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --outfile=dist/index.js --allow-overwrite",
 		"prepublishOnly": "pnpm build",
 		"test": "vitest run"
 	},
