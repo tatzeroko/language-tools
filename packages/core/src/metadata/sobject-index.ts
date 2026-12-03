@@ -231,27 +231,42 @@ export class SObjectIndex {
 		);
 	}
 
-	/** `parent.Children__r`, from the child's lookup. */
-	private childType(
+	/**
+	 * The lookup behind a child relationship (`parent.Children__r`), and the
+	 * child object it is on. Undefined unless exactly one lookup of the
+	 * asker's project gives the parent that relationship.
+	 */
+	childRelationship(
 		object: string,
 		relationship: string,
 		fromFile: string,
-	): string | undefined {
+	): { readonly object: string; readonly field: SObjectField } | undefined {
 		if (!/__r$/i.test(relationship)) return undefined;
 		const wanted = relationship.slice(0, -3).toLowerCase();
 		const target = object.toLowerCase();
 		const project = this.model.projectOf(fromFile);
-		const children = new Set<string>();
+		const found = new Map<string, SObjectField>();
 		for (const { object: child, field } of this.files.values())
 			if (
 				field?.relationshipName?.toLowerCase() === wanted &&
 				field.referenceTo?.toLowerCase() === target &&
 				this.model.projectOf(field.file) === project
 			)
-				children.add(child);
+				found.set(child, field);
 		// Two lookups with the same relationship name cannot both be meant.
-		const [only] = children;
-		return children.size === 1 ? `List<${only}>` : undefined;
+		if (found.size !== 1) return undefined;
+		const [[child, field]] = found;
+		return { object: child, field };
+	}
+
+	/** `parent.Children__r`, from the child's lookup. */
+	private childType(
+		object: string,
+		relationship: string,
+		fromFile: string,
+	): string | undefined {
+		const child = this.childRelationship(object, relationship, fromFile);
+		return child ? `List<${child.object}>` : undefined;
 	}
 
 	/** Apex type of a field access, for chained resolution. */
