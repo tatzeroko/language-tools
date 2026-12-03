@@ -191,6 +191,11 @@ const SPECIAL_PROPERTIES = new Map<string, string>([
 	]),
 ]);
 
+/** Properties whose attribute is not their kebab case: `htmlFor` is `for`. */
+export const SPECIAL_ATTRIBUTES = new Map(
+	[...SPECIAL_PROPERTIES].map(([attribute, property]) => [property, attribute]),
+);
+
 /**
  * `@api` members of a component script. Comments and the contents of strings
  * are ignored; whether the class is the component is not checked.

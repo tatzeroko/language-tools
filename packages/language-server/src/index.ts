@@ -1,6 +1,7 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { normalizePath, type Span } from "@tatzeroko/core";
 import {
+	CompletionItemKind,
 	createConnection,
 	DidChangeWatchedFilesNotification,
 	type InitializeParams,
@@ -15,7 +16,7 @@ import {
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { NativeOverlay } from "./native-overlay";
-import { isOurs, type RoutingOptions } from "./routing";
+import { completesInTemplate, isOurs, type RoutingOptions } from "./routing";
 import { WorkspaceService } from "./workspace-service";
 
 type Options = RoutingOptions & {
@@ -69,6 +70,8 @@ export const startServer = () => {
 			capabilities: {
 				textDocumentSync: TextDocumentSyncKind.Incremental,
 				definitionProvider: true,
+				// Tags and attributes in templates; see completesInTemplate.
+				completionProvider: { triggerCharacters: ["<", "-", " "] },
 				referencesProvider: true,
 			},
 		};
@@ -165,6 +168,29 @@ export const startServer = () => {
 				.definitions(file, text, offset)
 				.filter((span) => ours(file, span)),
 		);
+	});
+
+	connection.onCompletion(({ textDocument, position }) => {
+		const request = at(textDocument.uri, position);
+		if (!service || !request) return null;
+		const { file, text, offset } = request;
+		if (!completesInTemplate(options, service, file)) return null;
+		const result = service.templateCompletion(file, text, offset);
+		const document = documents.get(textDocument.uri);
+		if (!result || !document) return null;
+		const range = {
+			start: document.positionAt(result.replace.offset),
+			end: document.positionAt(result.replace.offset + result.replace.length),
+		};
+		return result.items.map((item) => ({
+			label: item.label,
+			kind:
+				item.kind === "tag"
+					? CompletionItemKind.Class
+					: CompletionItemKind.Property,
+			detail: item.kind === "tag" ? "Lightning web component" : "@api property",
+			textEdit: { range, newText: item.label },
+		}));
 	});
 
 	// For clients that replace TypeScript 7's own answers in scripts.

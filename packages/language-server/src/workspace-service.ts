@@ -1,5 +1,6 @@
 import * as fs from "node:fs/promises";
 import {
+	completeInTemplate,
 	generateTypings,
 	isInside,
 	isNamedByPath,
@@ -121,6 +122,11 @@ export class WorkspaceService {
 
 	definitions(file: string, text: string, offset: number): Span[] {
 		return this.workspace.definitions(file, text, offset);
+	}
+
+	templateCompletion(file: string, text: string, offset: number) {
+		const { lwc, model } = this.workspace;
+		return completeInTemplate(lwc, model, file, text, offset);
 	}
 
 	/** Unsaved text of an open file. */
