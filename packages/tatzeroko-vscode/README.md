@@ -30,13 +30,14 @@ namespace and package directories, and answers stay within it. A package that li
 
 ## With Salesforce's extensions
 
-Tatzeroko is designed to run next to the Salesforce Extension Pack without giving the same answer twice. Where
-Salesforce's Apex or LWC language server already answers, Tatzeroko leaves it to that server:
+Tatzeroko runs next to the Salesforce Extension Pack.
 
-- Apex within a project, unless the same class name is also declared in another project of the workspace.
-- Template completion, hover and definitions in the project Salesforce's LWC server reads: the first workspace folder's.
-
-In other projects of the workspace, and without those extensions, Tatzeroko answers itself.
+- **Templates:** Tatzeroko always completes, describes and navigates component tags and `@api` attributes. Where
+  Salesforce's LWC server answers too, VS Code shows both: a tag or attribute can appear twice in completion, and a
+  hover can have two sections. Template expressions (`{property}`) and standard components are Salesforce's.
+- **Apex:** within the first workspace folder's project, Tatzeroko leaves definitions to Salesforce's Apex server,
+  unless the same class name is also declared in another project. In nested projects, inside SOQL, and without that
+  extension, Tatzeroko answers itself.
 
 Salesforce's Apex server looks up class names from every file in the first workspace folder's project. From a nested
 project it can therefore also lead to a same-named class of that project, next to Tatzeroko's answer. Tatzeroko cannot

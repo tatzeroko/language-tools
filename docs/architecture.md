@@ -55,8 +55,8 @@ Salesforce's Apex and LWC servers read only the first workspace folder's
 - Apex definitions inside a project are left to Salesforce's Apex server for
   files it reads; Tatzeroko answers in nested projects and wherever the class
   name is declared in more than one project.
-- Template completion, hover and definitions are left to Salesforce's LWC
-  server for the components it reads.
+- In templates Tatzeroko always answers; where Salesforce's LWC server answers
+  too, VS Code shows both (it merges definitions that lead to the same place).
 - Without those extensions installed, Tatzeroko answers everywhere it can.
 
 Salesforce's servers keep their own answers: from a nested project, Salesforce's
