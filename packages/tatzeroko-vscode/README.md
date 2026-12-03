@@ -38,6 +38,10 @@ Salesforce's Apex or LWC language server already answers, Tatzeroko leaves it to
 
 In other projects of the workspace, and without those extensions, Tatzeroko answers itself.
 
+Salesforce's Apex server looks up class names from every file in the first workspace folder's project. From a nested
+project it can therefore also lead to a same-named class of that project, next to Tatzeroko's answer. Tatzeroko cannot
+remove answers another extension gives.
+
 ## TypeScript versions
 
 Works with the TypeScript version bundled with VS Code and with a workspace version (5.9 and 6.0 are tested), through a
@@ -57,5 +61,6 @@ Tatzeroko answers only when the files in your workspace decide the answer, and o
 
 - Standard objects, fields and relationships without metadata files in the project (for example `Contacts` in a
   subquery) are not resolved, nor are `TYPEOF` clauses and dynamic queries in strings.
-- Apex local variables and parameters, and Apex completion, are left to Salesforce's Apex extension.
+- Apex local variables and parameters, and Apex completion, are left to Salesforce's Apex extension. It reads only
+  the first workspace folder's project, so in nested projects there is no Apex completion.
 - Other editors than VS Code are not supported yet.

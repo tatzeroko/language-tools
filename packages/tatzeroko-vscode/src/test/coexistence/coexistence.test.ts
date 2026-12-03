@@ -139,4 +139,31 @@ suite("with the official Salesforce extensions", () => {
 		assert.ok(references.some((name) => name.startsWith("contactViewer.js")));
 		assert.strictEqual(new Set(references).size, references.length);
 	});
+
+	// Salesforce's Apex server reads the first folder's project only, so in a
+	// nested project nobody else answers: leaving it to that server is silence.
+	test("answers Apex within a nested project, once", async function () {
+		this.timeout(120000);
+		const document = await vscode.workspace.openTextDocument(
+			path.join(root, "multi/user/src/classes/MpUse.cls"),
+		);
+		await vscode.window.showTextDocument(document);
+		const call = document.positionAt(
+			document.getText().indexOf("MpUserHelper.go"),
+		);
+		const definitions = names(
+			await poll(
+				async () =>
+					(await vscode.commands.executeCommand<Answer[]>(
+						"vscode.executeDefinitionProvider",
+						document.uri,
+						call,
+					)) ?? [],
+				(list) => list.length > 0,
+				60000,
+			),
+		);
+		console.log(`nested apex definition: ${definitions}`);
+		assert.deepStrictEqual(definitions, ["MpUserHelper.cls:1"]);
+	});
 });

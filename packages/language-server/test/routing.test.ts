@@ -11,6 +11,8 @@ const projects = (elsewhere: string[] = []): ProjectLookup => ({
 	nameDeclaredElsewhere: (file) => elsewhere.includes(file),
 	// As if only project /a were Salesforce's LWC server's.
 	knownToOfficialLwc: (file) => file.startsWith("/a/"),
+	// And only /a is read by its Apex server.
+	knownToOfficialApex: (file) => file.startsWith("/a/"),
 	// As if /a's package declared a dependency on /c's.
 	declaresDependency: (from, target) =>
 		from.startsWith("/a/") && target.startsWith("/c/"),
@@ -23,6 +25,18 @@ describe("which answers are ours", () => {
 		expect(
 			isOurs({ officialApex: true }, projects(), "/a/Use.cls", target),
 		).toBe(false);
+	});
+
+	it("answers within projects Salesforce's Apex server does not read", () => {
+		// Nested project /b: that server finds none of its classes.
+		expect(
+			isOurs(
+				{ officialApex: true },
+				projects(),
+				"/b/Use.cls",
+				span("/b/Svc.cls"),
+			),
+		).toBe(true);
 	});
 
 	it("still answers when the class name is also declared in another project", () => {
