@@ -36,7 +36,7 @@
 					"type": "boolean",
 					"default": false,
 					"scope": "window",
-					"markdownDescription": "Experimental. Go to definition from Apex to classes in other Salesforce projects of the workspace. Reload the window after changing this."
+					"markdownDescription": "Experimental. Go to definition from Apex to classes in other Salesforce projects of the workspace that its package does not declare as a dependency. Packages listed under `dependencies` in `sfdx-project.json` are followed without this. Reload the window after changing this."
 				}
 			}
 		},
@@ -63,7 +63,8 @@
 		"test:native": "pnpm run test:compile && node scripts/vscode-test.mjs native",
 		"test:coexistence": "pnpm run test:compile && node scripts/vscode-test.mjs coexistence",
 		"test:isolation": "node --test scripts/isolation.test.mjs",
-		"test:lwc-completion": "pnpm run test:compile && node scripts/vscode-test.mjs lwc-completion"
+		"test:lwc-completion": "pnpm run test:compile && node scripts/vscode-test.mjs lwc-completion",
+		"test:apex-cross": "pnpm run test:compile && node scripts/vscode-test.mjs apex-cross"
 	},
 	"dependencies": {
 		"@tatzeroko/language-server": "workspace:*",

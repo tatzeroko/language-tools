@@ -89,6 +89,50 @@ describe("WorkspaceService", () => {
 		).toBeUndefined();
 	});
 
+	it("tells declared package dependencies between projects from guesses", async () => {
+		write(
+			"base/sfdx-project.json",
+			'{"packageDirectories":[{"path":"src","package":"base","versionNumber":"1.0.0.NEXT"}]}',
+		);
+		write("base/src/classes/Util.cls", "public class Util {}");
+		write(
+			"user/sfdx-project.json",
+			'{"packageDirectories":[{"path":"src","package":"user","versionNumber":"1.0.0.NEXT","dependencies":[{"package":"base"}]}]}',
+		);
+		write("user/src/classes/Use.cls", "public class Use { Util u; }");
+		write(
+			"other/sfdx-project.json",
+			'{"packageDirectories":[{"path":"src","package":"other","versionNumber":"1.0.0.NEXT"}]}',
+		);
+		write("other/src/classes/Guess.cls", "public class Guess { Util u; }");
+		const again = new WorkspaceService({ roots: [root], onTypings: () => {} });
+		await again.initialize();
+		const util = at("base/src/classes/Util.cls");
+		const defined = (file: string) => {
+			const text = fs.readFileSync(at(file), "utf8");
+			return again
+				.definitions(at(file), text, text.indexOf("Util u") + 1)
+				.map((span) => span.file);
+		};
+		const use = defined("user/src/classes/Use.cls");
+		const guess = defined("other/src/classes/Guess.cls");
+		const declared = (file: string) => again.declaresDependency(at(file), util);
+		const results = {
+			use,
+			guess,
+			useDeclared: declared("user/src/classes/Use.cls"),
+			guessDeclared: declared("other/src/classes/Guess.cls"),
+		};
+		again.dispose();
+		expect(results).toEqual({
+			use: [util],
+			// Found, but only as an undeclared candidate: routing keeps it back.
+			guess: [util],
+			useDeclared: true,
+			guessDeclared: false,
+		});
+	});
+
 	it("reports counts, timings and manifest problems", async () => {
 		write("other/sfdx-project.json", '{"packageAliases":{"X":"nope"}}');
 		write(

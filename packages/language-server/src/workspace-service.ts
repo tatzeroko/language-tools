@@ -226,6 +226,17 @@ export class WorkspaceService {
 		);
 	}
 
+	declaresDependency(from: string, target: string): boolean {
+		const { model } = this.workspace;
+		const asker = model.unitOf(normalizePath(from));
+		const owner = model.unitOf(normalizePath(target));
+		return (
+			asker !== undefined &&
+			owner !== undefined &&
+			model.visibility(asker, owner) === "declared"
+		);
+	}
+
 	sameProject(a: string, b: string): boolean {
 		const { model } = this.workspace;
 		return model.projectOf(a) === model.projectOf(b);
