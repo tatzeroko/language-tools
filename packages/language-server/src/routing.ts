@@ -26,6 +26,11 @@ export type ProjectLookup = {
 	 */
 	knownToOfficialLwc?(file: string): boolean;
 	/**
+	 * Whether Salesforce's Apex server indexes an Apex file: like its LWC
+	 * server, it reads the first workspace folder's project, not nested ones.
+	 */
+	knownToOfficialApex?(file: string): boolean;
+	/**
 	 * Whether the package of `from` declares a dependency on the package of
 	 * `target` in its `sfdx-project.json`, so the org compiles one against the
 	 * other.
@@ -69,10 +74,12 @@ export function isOurs(
 			options.crossProjectApex === true ||
 			projects.declaresDependency?.(from, span.file) === true
 		);
-	// Within a project, Salesforce's Apex server answers, except where the
-	// same class name in another project may lead it astray.
+	// Within the project it reads, Salesforce's Apex server answers, except
+	// where the same class name in another project may lead it astray. In
+	// other projects it finds none of their classes, so the answer is ours.
 	return (
 		options.officialApex !== true ||
+		projects?.knownToOfficialApex?.(from) === false ||
 		projects?.nameDeclaredElsewhere(span.file) === true
 	);
 }

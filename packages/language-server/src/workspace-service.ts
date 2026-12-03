@@ -227,6 +227,15 @@ export class WorkspaceService {
 	 * `sfdx-project.json` and finds components in its package directories.
 	 */
 	knownToOfficialLwc(file: string): boolean {
+		return this.inFirstFolderProject(file);
+	}
+
+	/** Salesforce's Apex server indexes the same project, and only it. */
+	knownToOfficialApex(file: string): boolean {
+		return this.inFirstFolderProject(file);
+	}
+
+	private inFirstFolderProject(file: string): boolean {
 		const { model } = this.workspace;
 		const first = this.options.roots[0];
 		return (
