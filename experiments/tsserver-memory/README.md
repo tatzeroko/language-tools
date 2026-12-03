@@ -56,6 +56,10 @@ through the inspector after two full collections. Two rounds, identical.
   (v0.2.0's probes failed, the candidate's resolved and were checked), so it
   is not the declarations' cost, which the equal-workload rows here measure.
   What the remaining difference consists of has not been measured.
+- Not pursued: one ambient file instead of the stubs (at most part of
+  16 MB, and ambient declarations would override a project's own typings);
+  trimming the shared file (6 MB, and a new import would show errors until
+  the declarations are regenerated).
 
 ## NPSP, 20 scripts, TypeScript 6.0.3, independent re-run (2026-12-03)
 
@@ -69,7 +73,3 @@ through the inspector after two full collections. Two rounds, identical.
 
 Same workload in every row: the declarations cost about 22 MB RSS and 23 MB
 of heap.
-- Not pursued: one ambient file instead of the stubs (at most part of
-  16 MB, and ambient declarations would override a project's own typings);
-  trimming the shared file (6 MB, and a new import would show errors until
-  the declarations are regenerated).
