@@ -32,3 +32,31 @@ Resident memory in MB (two rounds). Times are for the whole workload.
   imports: roughly 16 MB for labels and schema (one stub per imported module
   plus the shared file) and 8 MB for Apex. Declaring only the imported names
   would save 3–5 MB; not worth regenerating on every new import.
+
+## NPSP, 20 scripts, TypeScript 6.0.3 (VS Code 1.149's), heap after a forced GC (2026-12-03)
+
+`--typescript <VS Code's or a cached TypeScript lib folder>`; the heap is read
+through the inspector after two full collections. Two rounds, identical.
+
+| variant | heap MB | RSS MB | program files |
+|---|---|---|---|
+| plugin, no declarations | 225 | 529 | 363 |
+| all declarations | 249 | 541–547 | 1,356 |
+| without Apex | 245 | 532 | 1,251 |
+| without labels and schema | 233 | 526 | 468 |
+| shared file trimmed to imported names | 243 | 536–539 | 1,356 |
+| without other components' modules (`-lwc`) | – | 542 | 1,356 |
+
+- The declarations retain 24 MB of heap: labels and schema 16 MB (about 890
+  one-line stub files and the shared file), Apex 4 MB, the rest 4 MB.
+- In packaged sessions (`../release-compare`), NPSP's tsserver reached
+  ~580 MB RSS against ~405 MB for v0.2.0. Its tsserver log lists 1,355 files
+  in NPSP's configured project against 516, the difference being these
+  declarations; retained heap explains about 24 MB of the gap. The rest is
+  RSS high water from type-checking work v0.2.0 never did: there, imports
+  stayed unresolved and every probe failed (inference, not measured
+  separately).
+- Not pursued: one ambient file instead of the stubs (at most part of
+  16 MB, and ambient declarations would override a project's own typings);
+  trimming the shared file (6 MB, and a new import would show errors until
+  the declarations are regenerated).

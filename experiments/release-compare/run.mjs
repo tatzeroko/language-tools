@@ -217,7 +217,9 @@ async function session({
 		extensions,
 		target,
 		task: { root, readyTimeoutMs: args.readyTimeoutSeconds * 1000, ...task },
-		settings,
+		settings: args.tsserverLog
+			? { ...settings, "typescript.tsserver.log": "verbose" }
+			: settings,
 		sessionDir,
 		// Profiles are under sessionRoot; workspace copies and extensions under work.
 		roots: [sessionRoot, args.work],

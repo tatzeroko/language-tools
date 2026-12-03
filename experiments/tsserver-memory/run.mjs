@@ -145,6 +145,7 @@ symlinkSync(
 function server(withPlugin) {
 	const child = spawn(process.execPath, [
 		"--expose-gc",
+		"--inspect=127.0.0.1:0",
 		tsserver,
 		"--disableAutomaticTypingAcquisition",
 		...(withPlugin
@@ -157,6 +158,15 @@ function server(withPlugin) {
 				]
 			: []),
 	]);
+	// The inspector's address, for heapAfterGC.
+	const inspector = new Promise((resolve) => {
+		let err = "";
+		child.stderr.on("data", (chunk) => {
+			err += chunk;
+			const m = /ws:\/\/[^\s]+/.exec(err);
+			if (m) resolve(m[0]);
+		});
+	});
 	const waiting = new Map();
 	let buffer = "";
 	let seq = 0;
@@ -179,7 +189,33 @@ function server(withPlugin) {
 	};
 	const ask = (command, args_) =>
 		new Promise((resolve) => waiting.set(send(command, args_), resolve));
-	return { child, send, ask };
+	return { child, send, ask, inspector };
+}
+
+/** V8 heap in use after a full garbage collection, through the inspector. */
+async function heapAfterGC(inspector) {
+	const ws = new WebSocket(await inspector);
+	await new Promise((resolve, reject) => {
+		ws.onopen = resolve;
+		ws.onerror = reject;
+	});
+	let id = 0;
+	const call = (method) =>
+		new Promise((resolve) => {
+			const mine = ++id;
+			ws.addEventListener("message", function on({ data }) {
+				const m = JSON.parse(data);
+				if (m.id !== mine) return;
+				ws.removeEventListener("message", on);
+				resolve(m.result);
+			});
+			ws.send(JSON.stringify({ id: mine, method }));
+		});
+	await call("HeapProfiler.collectGarbage");
+	await call("HeapProfiler.collectGarbage");
+	const { usedSize } = await call("Runtime.getHeapUsage");
+	ws.close();
+	return Math.round(usedSize / 1024 / 1024);
 }
 
 const rssMB = (pid) => {
@@ -265,10 +301,12 @@ for (let round = 0; round < rounds; round++)
 			samples.push(rssMB(s.child.pid));
 			await sleep(500);
 		}
+		const heapMB = await heapAfterGC(s.inspector);
 		s.child.kill();
 		results[variant] ??= [];
 		results[variant].push({
 			rssMB: median(samples),
+			heapMB,
 			ms,
 			infos,
 			typed,
@@ -292,6 +330,7 @@ console.log(
 					{
 						rssMB: rs.map((r) => r.rssMB),
 						medianRssMB: median(rs.map((r) => r.rssMB)),
+						heapMB: rs.map((r) => r.heapMB),
 						medianMs: median(rs.map((r) => r.ms)),
 						typedImports: `${rs[0].typed}/${rs[0].infos}`,
 						programFiles: rs[0].programFiles,

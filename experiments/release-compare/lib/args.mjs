@@ -20,6 +20,8 @@ const DEFAULTS = {
 	extensionVersion: "0.3.0",
 	full: false,
 	keep: false,
+	// Verbose tsserver logs in each kept profile (use with --keep).
+	tsserverLog: false,
 };
 
 const LISTS = new Set(["corpora", "only", "scenarios"]);
