@@ -19,6 +19,8 @@ const UNRESOLVED = [2307, 2792];
 class TsServer {
 	private readonly child: ChildProcess;
 	private readonly waiting = new Map<number, (body: unknown) => void>();
+	/** Open files of each `projectsUpdatedInBackground` event, as editors receive them. */
+	readonly updates: string[][] = [];
 	private buffer = "";
 	private seq = 0;
 
@@ -39,6 +41,11 @@ class TsServer {
 			for (const line of lines) {
 				if (!line.startsWith("{")) continue;
 				const message = JSON.parse(line);
+				if (
+					message.type === "event" &&
+					message.event === "projectsUpdatedInBackground"
+				)
+					this.updates.push(message.body.openFiles);
 				if (message.type !== "response") continue;
 				this.waiting.get(message.request_seq)?.(message);
 			}
@@ -183,6 +190,26 @@ describe("plugin in tsserver", () => {
 		const late = `${at("w").replace(/\\/g, "/")}/more/lwc/late/late.js`;
 		await push("number", { "c/late": late });
 		expect(await errors(other)).toEqual([]);
+	}, 30000);
+
+	// Editors check open files again only when told to; tsserver's own
+	// reloadProjects() tells nobody.
+	it("tells the editor to check open files again when declarations change", async () => {
+		const file = open();
+		expect(UNRESOLVED).toContain((await errors(file))[0]);
+		const told = async (count: number) => {
+			const end = Date.now() + 10000;
+			const seen = () =>
+				server.updates.filter((files) => files.includes(file)).length;
+			while (seen() < count && Date.now() < end)
+				await new Promise((resolve) => setTimeout(resolve, 100));
+			return seen();
+		};
+		await push("string");
+		expect(await told(1)).toBe(1);
+		await push("number");
+		expect(await told(2)).toBe(2);
+		expect(await errors(file)).toEqual([]);
 	}, 30000);
 
 	it("resolves shared shapes next to the declarations", async () => {

@@ -36,6 +36,10 @@ function init({ typescript }: { typescript: typeof ts }) {
 			} else virtual.notify(path, typescript.FileWatcherEventKind.Changed);
 		}
 		if (modulesChanged) service?.reloadProjects();
+		// Editors check open files again only when tsserver says projects changed
+		// in the background, which neither reloadProjects() nor a reloaded file
+		// does: errors from before the declarations arrived would stay shown.
+		if (modulesChanged || changed.length > 0) notifyEditor(service);
 	}
 
 	function create(info: ts.server.PluginCreateInfo) {
@@ -75,6 +79,19 @@ function init({ typescript }: { typescript: typeof ts }) {
 	}
 
 	return { create, onConfigurationChanged: apply };
+}
+
+/**
+ * Sends `projectsUpdatedInBackground` for the open files, as tsserver does
+ * after changes it notices itself. The method is internal to tsserver (present
+ * from TypeScript 2.x to 6.x), hence the check.
+ */
+function notifyEditor(service: ts.server.ProjectService | undefined) {
+	const internal = service as
+		| { sendProjectsUpdatedInBackgroundEvent?: () => void }
+		| undefined;
+	if (typeof internal?.sendProjectsUpdatedInBackgroundEvent === "function")
+		internal.sendProjectsUpdatedInBackgroundEvent();
 }
 
 /**
