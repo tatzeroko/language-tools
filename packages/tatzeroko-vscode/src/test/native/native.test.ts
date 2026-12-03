@@ -129,4 +129,38 @@ suite("TypeScript 7", () => {
 		});
 		assert.deepStrictEqual(targets, ["TypedController.cls:4"]);
 	});
+
+	// Last: it edits the probe, and reverts it.
+	test("completes module names in imports", async () => {
+		const editor = await vscode.window.showTextDocument(document);
+		const line = document.lineCount;
+		await editor.edit((edit) =>
+			edit.insert(
+				new vscode.Position(line, 0),
+				'\nimport x from "@salesforce/apex/ContactController.se";\n',
+			),
+		);
+		const typed = "ContactController.se";
+		const at = document.positionAt(
+			document.getText().lastIndexOf(typed) + typed.length,
+		);
+		try {
+			const labels = await poll(
+				async () =>
+					(
+						await vscode.commands.executeCommand<vscode.CompletionList>(
+							"vscode.executeCompletionItemProvider",
+							document.uri,
+							at,
+						)
+					).items.map((item) =>
+						typeof item.label === "string" ? item.label : item.label.label,
+					),
+				(list) => list.includes("@salesforce/apex/ContactController.search"),
+			);
+			assert.ok(labels.includes("@salesforce/apex/ContactController.search"));
+		} finally {
+			await vscode.commands.executeCommand("workbench.action.files.revert");
+		}
+	});
 });

@@ -93,59 +93,87 @@ export function correctNativeTypeScript(
 			return null;
 		}
 	};
+	// A preview may drop a method: that one goes, the others and activation stay.
+	const register = (
+		method: string,
+		transform: Parameters<NativeApi["registerLspMiddleware"]>[1],
+	): vscode.Disposable[] => {
+		try {
+			return [api.registerLspMiddleware(method, transform)];
+		} catch {
+			return [];
+		}
+	};
 	return [
-		api.registerLspMiddleware(
-			"textDocument/definition",
-			async (result, { params }) => {
-				const answer = await ask(params);
-				return answer && answer.definitions.length > 0
-					? answer.definitions
-					: result;
-			},
-		),
-		api.registerLspMiddleware(
-			"textDocument/hover",
-			async (result, { params }) => {
-				const answer = await ask(params);
-				// A typed answer replaces only one that fell back to `any`.
-				const typed =
-					answer?.hover && (!result || /\bany\b/.test(hoverValue(result)))
-						? answer.hover
-						: undefined;
-				const signature = answer?.signature ?? typed;
-				if (!signature) {
-					return result;
-				}
-				const documentation = answer?.signature
-					? answer.documentation
+		...register("textDocument/definition", async (result, { params }) => {
+			const answer = await ask(params);
+			return answer && answer.definitions.length > 0
+				? answer.definitions
+				: result;
+		}),
+		...register("textDocument/hover", async (result, { params }) => {
+			const answer = await ask(params);
+			// A typed answer replaces only one that fell back to `any`.
+			const typed =
+				answer?.hover && (!result || /\bany\b/.test(hoverValue(result)))
+					? answer.hover
 					: undefined;
-				const value = `\`\`\`typescript\n${signature}\n\`\`\`${documentation ? `\n\n${documentation}` : ""}`;
-				const range = (result as { range?: unknown } | null)?.range;
-				return {
-					contents: { kind: "markdown", value },
-					...(range ? { range } : {}),
-				};
-			},
-		),
-		api.registerLspMiddleware(
-			"textDocument/diagnostic",
-			async (result, { params }) => {
-				const report = result as { items?: ReadonlyArray<Diagnostic> } | null;
-				const uri = (params as { textDocument?: { uri?: string } }).textDocument
-					?.uri;
-				if (!report?.items || !uri) {
-					return result;
-				}
-				const known = report.items.filter(
-					(item) => !isKnownModule(uri, item, typings()),
-				);
-				const items = withTypes(known, await askDiagnostics(client, uri));
-				return items.length === report.items.length &&
-					items.every((item, i) => item === report.items?.[i])
-					? result
-					: { ...report, items };
-			},
-		),
+			const signature = answer?.signature ?? typed;
+			if (!signature) {
+				return result;
+			}
+			const documentation = answer?.signature
+				? answer.documentation
+				: undefined;
+			const value = `\`\`\`typescript\n${signature}\n\`\`\`${documentation ? `\n\n${documentation}` : ""}`;
+			const range = (result as { range?: unknown } | null)?.range;
+			return {
+				contents: { kind: "markdown", value },
+				...(range ? { range } : {}),
+			};
+		}),
+		// TypeScript 7 loads no plugin, so module names come from here.
+		...register("textDocument/completion", async (result, { params }) => {
+			const items = moduleCompletions(params, typings());
+			if (items.length === 0) {
+				return result;
+			}
+			const list = Array.isArray(result)
+				? { isIncomplete: false, items: result }
+				: ((result as {
+						items?: unknown[];
+						isIncomplete?: boolean;
+					} | null) ?? {
+						isIncomplete: false,
+						items: [],
+					});
+			const known = new Set(
+				(list.items ?? []).map((item) => (item as { label?: unknown }).label),
+			);
+			return {
+				...list,
+				items: [
+					...(list.items ?? []),
+					...items.filter((item) => !known.has(item.label)),
+				],
+			};
+		}),
+		...register("textDocument/diagnostic", async (result, { params }) => {
+			const report = result as { items?: ReadonlyArray<Diagnostic> } | null;
+			const uri = (params as { textDocument?: { uri?: string } }).textDocument
+				?.uri;
+			if (!report?.items || !uri) {
+				return result;
+			}
+			const known = report.items.filter(
+				(item) => !isKnownModule(uri, item, typings()),
+			);
+			const items = withTypes(known, await askDiagnostics(client, uri));
+			return items.length === report.items.length &&
+				items.every((item, i) => item === report.items?.[i])
+				? result
+				: { ...report, items };
+		}),
 	];
 }
 
@@ -206,6 +234,72 @@ function withTypes(
 }
 
 /** Whether a diagnostic says a module we have declarations for is missing. */
+/** Before a module name: `from "`, `import "`, `import("`, `jest.mock("`. */
+const MODULE_CONTEXT =
+	/(?:\bfrom|\bimport|\bimport\s*\(|\bjest\.mock\s*\()\s*$/;
+
+/**
+ * Module names of the document's project that start with what is typed in
+ * an import's string, as the TypeScript plugin offers them.
+ */
+function moduleCompletions(
+	params: unknown,
+	typings: ReadonlyArray<Typings>,
+): Array<{
+	label: string;
+	kind: number;
+	sortText: string;
+	textEdit: { range: { start: Position; end: Position }; newText: string };
+}> {
+	const { textDocument, position } = params as {
+		textDocument?: { uri?: string };
+		position?: Position;
+	};
+	if (!textDocument?.uri || !position) {
+		return [];
+	}
+	const target = vscode.Uri.parse(textDocument.uri);
+	const document = vscode.workspace.textDocuments.find(
+		(candidate) => candidate.uri.toString() === target.toString(),
+	);
+	if (!document) {
+		return [];
+	}
+	const line = document.lineAt(position.line).text;
+	const before = line.slice(0, position.character);
+	const open = Math.max(before.lastIndexOf('"'), before.lastIndexOf("'"));
+	if (open < 0 || !MODULE_CONTEXT.test(before.slice(0, open))) {
+		return [];
+	}
+	const typed = before.slice(open + 1);
+	if (typed === "" || /["'`]/.test(typed)) {
+		return [];
+	}
+	const close = line.indexOf(line[open], position.character);
+	const end = close < 0 ? position.character : close;
+	const path = target.fsPath.replace(/\\/g, "/").toLowerCase();
+	const project = [...typings]
+		.sort((a, b) => b.root.length - a.root.length)
+		.find(({ root }) => path.startsWith(`${root.toLowerCase()}/`));
+	if (!project) {
+		return [];
+	}
+	const range = {
+		start: { line: position.line, character: open + 1 },
+		end: { line: position.line, character: end },
+	};
+	return Object.keys(project.modules)
+		.filter((name) => name.toLowerCase().startsWith(typed.toLowerCase()))
+		.sort()
+		.map((name) => ({
+			label: name,
+			// CompletionItemKind.Module
+			kind: 9,
+			sortText: "0",
+			textEdit: { range, newText: name },
+		}));
+}
+
 function isKnownModule(
 	uri: string,
 	{ code, range }: Diagnostic,
