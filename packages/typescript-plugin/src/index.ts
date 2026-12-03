@@ -1,4 +1,5 @@
 import type * as ts from "typescript/lib/tsserverlibrary";
+import { notifyEditor } from "./notify";
 import {
 	isVirtualMethod,
 	type ProjectTypings,
@@ -36,6 +37,10 @@ function init({ typescript }: { typescript: typeof ts }) {
 			} else virtual.notify(path, typescript.FileWatcherEventKind.Changed);
 		}
 		if (modulesChanged) service?.reloadProjects();
+		// Editors check open files again only when tsserver says projects changed
+		// in the background, which neither reloadProjects() nor a reloaded file
+		// does: errors from before the declarations arrived would stay shown.
+		if (modulesChanged || changed.length > 0) notifyEditor(service);
 	}
 
 	function create(info: ts.server.PluginCreateInfo) {
