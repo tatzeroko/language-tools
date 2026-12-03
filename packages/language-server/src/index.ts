@@ -16,7 +16,7 @@ import {
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { NativeOverlay } from "./native-overlay";
-import { completesInTemplate, isOurs, type RoutingOptions } from "./routing";
+import { isOurs, isTemplate, type RoutingOptions } from "./routing";
 import { WorkspaceService } from "./workspace-service";
 
 type Options = RoutingOptions & {
@@ -70,7 +70,6 @@ export const startServer = () => {
 			capabilities: {
 				textDocumentSync: TextDocumentSyncKind.Incremental,
 				definitionProvider: true,
-				// Tags and attributes in templates; see completesInTemplate.
 				// Tags and attributes in templates, as completion is.
 				hoverProvider: true,
 				completionProvider: { triggerCharacters: ["<", "-", " "] },
@@ -97,7 +96,6 @@ export const startServer = () => {
 		options: {
 			crossProjectApex: options.crossProjectApex === true,
 			officialApex: options.officialApex === true,
-			officialLwc: options.officialLwc === true,
 			scriptNavigation: options.scriptNavigation === true,
 			nativeTypeScript: options.nativeTypeScript !== undefined,
 		},
@@ -177,19 +175,15 @@ export const startServer = () => {
 		const request = at(textDocument.uri, position);
 		if (!service || !request) return null;
 		const { file, text, offset } = request;
-		if (!/\.html$/.test(file)) return null;
+		if (!isTemplate(file)) return null;
 		const result = service.templateCompletion(file, text, offset);
 		const document = documents.get(textDocument.uri);
-		if (!result || !document) return null;
-		const items = result.items.filter((item) =>
-			completesInTemplate(options, service, file, item.file),
-		);
-		if (items.length === 0) return null;
+		if (!result || result.items.length === 0 || !document) return null;
 		const range = {
 			start: document.positionAt(result.replace.offset),
 			end: document.positionAt(result.replace.offset + result.replace.length),
 		};
-		return items.map((item) => ({
+		return result.items.map((item) => ({
 			label: item.label,
 			kind:
 				item.kind === "tag"
@@ -209,18 +203,8 @@ export const startServer = () => {
 			const value = service.apexHover(file, text, offset);
 			return value ? { contents: { kind: "markdown", value } } : null;
 		}
-		if (!/\.html$/.test(file)) return null;
-		// Salesforce's LWC server describes the tags of the components it
-		// finds, but not the `@api` member an attribute sets: those are ours
-		// in every template.
-		const ours =
-			completesInTemplate(options, service, file) ||
-			service
-				.definitions(file, text, offset)
-				.some((span) => completesInTemplate(options, service, file, span.file));
-		const value = await service.templateHover(file, text, offset, {
-			attributesOnly: !ours,
-		});
+		if (!isTemplate(file)) return null;
+		const value = await service.templateHover(file, text, offset);
 		return value ? { contents: { kind: "markdown", value } } : null;
 	});
 

@@ -11,8 +11,6 @@ export type RoutingOptions = {
 	 * for clients that do not say, which then get every answer.
 	 */
 	readonly officialApex?: boolean;
-	/** Salesforce's LWC extension is installed and answers in templates. */
-	readonly officialLwc?: boolean;
 };
 
 /** What routing needs to know about the workspace. */
@@ -21,13 +19,8 @@ export type ProjectLookup = {
 	/** Whether the class of an Apex file is also declared in another project. */
 	nameDeclaredElsewhere(file: string): boolean;
 	/**
-	 * Whether Salesforce's LWC server finds the component in a file: it reads
-	 * one project, the first workspace folder's, not nested ones.
-	 */
-	knownToOfficialLwc?(file: string): boolean;
-	/**
-	 * Whether Salesforce's Apex server indexes an Apex file: like its LWC
-	 * server, it reads the first workspace folder's project, not nested ones.
+	 * Whether Salesforce's Apex server indexes an Apex file: it reads the
+	 * first workspace folder's project, not nested ones.
 	 */
 	knownToOfficialApex?(file: string): boolean;
 	/**
@@ -39,7 +32,6 @@ export type ProjectLookup = {
 };
 
 const LWC_TEMPLATE = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.html$/;
-const LWC_FILE = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.(js|ts|html)$/;
 
 const APEX = /\.(cls|trigger)$/i;
 
@@ -64,16 +56,8 @@ export function isOurs(
 	// templates. Aura's scripts (`$A.get("$Label.c.x")`) have no such plugin.
 	if (/\.(js|ts)$/.test(from) && !/[\\/]aura[\\/]/.test(from))
 		return options.scriptNavigation === true || span.file.endsWith(".html");
-	// Tags and attributes of components it knows, Salesforce's LWC server
-	// answers; ours would repeat its answer.
-	if (
-		options.officialLwc === true &&
-		LWC_TEMPLATE.test(from) &&
-		LWC_FILE.test(span.file) &&
-		projects?.knownToOfficialLwc?.(from) === true &&
-		projects.knownToOfficialLwc(span.file)
-	)
-		return false;
+	// Templates: always ours. Salesforce's LWC server may answer too; VS Code
+	// merges both, and drops definitions that lead to the same place.
 	if (!APEX.test(from) || !APEX.test(span.file)) return true;
 	if (projects?.sameProject(from, span.file) === false)
 		return (
@@ -90,27 +74,5 @@ export function isOurs(
 	);
 }
 
-/**
- * Whether completion and hover in a template are ours: Salesforce's LWC
- * server completes and describes tags and attributes in the project it reads,
- * and only there.
- */
-export function completesInTemplate(
-	options: RoutingOptions,
-	projects: ProjectLookup | undefined,
-	file: string,
-	/** The component script an item or hover is about, when known. */
-	component?: string,
-): boolean {
-	if (!LWC_TEMPLATE.test(file)) return false;
-	if (
-		options.officialLwc !== true ||
-		projects?.knownToOfficialLwc?.(file) !== true
-	)
-		return true;
-	// In a template Salesforce's server reads, it answers for the components
-	// it finds; the others are still ours.
-	return (
-		component !== undefined && projects.knownToOfficialLwc(component) !== true
-	);
-}
+/** Templates of Lightning web components, where tags and attributes are ours. */
+export const isTemplate = (file: string) => LWC_TEMPLATE.test(file);

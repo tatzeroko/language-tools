@@ -1,17 +1,11 @@
 import { describe, expect, it } from "vitest";
-import {
-	completesInTemplate,
-	isOurs,
-	type ProjectLookup,
-} from "../src/routing";
+import { isOurs, isTemplate, type ProjectLookup } from "../src/routing";
 
 const span = (file: string) => ({ file, offset: 0, length: 1 });
 const projects = (elsewhere: string[] = []): ProjectLookup => ({
 	sameProject: (a, b) => a.split("/")[1] === b.split("/")[1],
 	nameDeclaredElsewhere: (file) => elsewhere.includes(file),
-	// As if only project /a were Salesforce's LWC server's.
-	knownToOfficialLwc: (file) => file.startsWith("/a/"),
-	// And only /a is read by its Apex server.
+	// As if only /a were read by Salesforce's Apex server.
 	knownToOfficialApex: (file) => file.startsWith("/a/"),
 	// As if /a's package declared a dependency on /c's.
 	declaresDependency: (from, target) =>
@@ -80,60 +74,14 @@ describe("which answers are ours", () => {
 		);
 	});
 
-	it("leaves templates to Salesforce's LWC extension where it knows the component", () => {
-		const options = { officialLwc: true };
-		const tag = span("/a/lwc/card/card.js");
-		expect(isOurs({}, projects(), "/a/lwc/host/host.html", tag)).toBe(true);
-		expect(isOurs(options, projects(), "/a/lwc/host/host.html", tag)).toBe(
-			false,
-		);
-		// Nested and other projects it does not read.
-		expect(
-			isOurs(
-				options,
-				projects(),
-				"/b/lwc/host/host.html",
-				span("/b/lwc/c/c.js"),
-			),
-		).toBe(true);
-		// Labels and Apex from templates it does not answer.
-		expect(
-			isOurs(options, projects(), "/a/lwc/host/host.html", span("/a/L.labels")),
-		).toBe(true);
-	});
-
-	it("completes in templates where Salesforce's LWC extension does not", () => {
-		const root = "/a/lwc/host/host.html";
-		const nested = "/b/lwc/host/host.html";
-		expect(completesInTemplate({}, projects(), root)).toBe(true);
-		expect(completesInTemplate({ officialLwc: true }, projects(), root)).toBe(
-			false,
-		);
-		expect(completesInTemplate({ officialLwc: true }, projects(), nested)).toBe(
-			true,
-		);
-		expect(completesInTemplate({}, projects(), "/a/aura/x/x.cmp")).toBe(false);
-	});
-
-	it("completes components Salesforce's LWC server does not find, also in its templates", () => {
-		// As if /a/flat/lwc/… were a package directory's `lwc` folder, which
-		// that server skips.
-		const lookup: ProjectLookup = {
-			...projects(),
-			knownToOfficialLwc: (file) =>
-				file.startsWith("/a/") && !file.startsWith("/a/flat/"),
-		};
-		const host = "/a/lwc/host/host.html";
-		const options = { officialLwc: true };
-		expect(
-			completesInTemplate(options, lookup, host, "/a/lwc/card/card.js"),
-		).toBe(false);
-		expect(
-			completesInTemplate(options, lookup, host, "/a/flat/lwc/card/card.js"),
-		).toBe(true);
-		expect(
-			isOurs(options, lookup, host, span("/a/flat/lwc/card/card.js")),
-		).toBe(true);
+	it("answers in every template, whether or not Salesforce's LWC extension does", () => {
+		expect(isTemplate("/a/lwc/host/host.html")).toBe(true);
+		expect(isTemplate("/b/src/lwc/host/host.html")).toBe(true);
+		expect(isTemplate("/a/aura/x/x.cmp")).toBe(false);
+		for (const target of ["/a/lwc/card/card.js", "/a/lwc/card/card.html"])
+			expect(
+				isOurs({}, projects(), "/a/lwc/host/host.html", span(target)),
+			).toBe(true);
 	});
 
 	it("answers in Aura scripts, which TypeScript does not cover", () => {

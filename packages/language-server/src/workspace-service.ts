@@ -137,18 +137,9 @@ export class WorkspaceService {
 		return this.workspace.apexHover(file, text, offset);
 	}
 
-	templateHover(
-		file: string,
-		text: string,
-		offset: number,
-		options: { readonly attributesOnly?: boolean } = {},
-	) {
-		return this.workspace.templateHover(
-			file,
-			text,
-			offset,
-			(path) => this.readText(path),
-			options,
+	templateHover(file: string, text: string, offset: number) {
+		return this.workspace.templateHover(file, text, offset, (path) =>
+			this.readText(path),
 		);
 	}
 
@@ -232,21 +223,9 @@ export class WorkspaceService {
 	}
 
 	/**
-	 * Salesforce's LWC server reads the first workspace folder's
-	 * `sfdx-project.json` and finds components in its package directories,
-	 * but only where a folder lies between the package directory and `lwc`
-	 * (`app/main/default/lwc/x`, not `app/lwc/x`): it takes the module folder
-	 * from paths relative to the package directory with `/^(.*\/lwc)\//`.
+	 * Salesforce's Apex server reads the first workspace folder's
+	 * `sfdx-project.json` and indexes that project, not nested ones.
 	 */
-	knownToOfficialLwc(file: string): boolean {
-		if (!this.inFirstFolderProject(file)) return false;
-		const path = normalizePath(file);
-		const unit = this.workspace.model.unitOf(path);
-		if (!unit || !path.startsWith(`${unit.root}/`)) return false;
-		return /^.+\/lwc\//.test(path.slice(unit.root.length + 1));
-	}
-
-	/** Salesforce's Apex server indexes the same project, and only it. */
 	knownToOfficialApex(file: string): boolean {
 		return this.inFirstFolderProject(file);
 	}
