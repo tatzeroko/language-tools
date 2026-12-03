@@ -764,7 +764,10 @@ export class SemanticWorkspace {
 		return [];
 	}
 
-	/** A name in inline SOQL: the queried object, or a field along a path. */
+	/**
+	 * A name in inline SOQL: the queried object, a field along a path, or in
+	 * a child subquery, the relationship's lookup and the child's fields.
+	 */
 	private soqlSymbols(place: SoqlPlace, file: string): Symbol_[] {
 		if (place.kind === "other") return [];
 		if (place.kind === "object") {
@@ -773,7 +776,24 @@ export class SemanticWorkspace {
 				? [{ kind: "object", file: view.file, name: view.name }]
 				: [];
 		}
+		if (place.kind === "relationship") {
+			const child = this.sobjects.childRelationship(
+				place.parent,
+				place.relationship,
+				file,
+			);
+			return child ? [fieldSymbol(child.field)] : [];
+		}
 		let current = place.object;
+		if (place.parent !== undefined) {
+			const child = this.sobjects.childRelationship(
+				place.parent,
+				place.object,
+				file,
+			);
+			if (!child) return [];
+			current = child.object;
+		}
 		for (const [i, name] of place.path.entries()) {
 			const field = this.sobjects.field(current, name, file);
 			if (!field) return [];

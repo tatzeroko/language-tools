@@ -45,6 +45,25 @@ describe("names in inline SOQL", () => {
 		});
 	});
 
+	it("reads child-relationship subqueries through their parent", () => {
+		const query =
+			"x = [SELECT Id, (SELECT Na|me, Owner.Id FROM Kids__r WHERE Total__c > 1) FROM Order__c]";
+		expect(at(query)).toEqual({
+			kind: "field",
+			object: "Kids__r",
+			parent: "Order__c",
+			path: ["Name"],
+			segment: 0,
+		});
+		expect(
+			at("x = [SELECT Id, (SELECT Id FROM Kid|s__r) FROM Order__c]"),
+		).toEqual({
+			kind: "relationship",
+			parent: "Order__c",
+			relationship: "Kids__r",
+		});
+	});
+
 	it("reads the object after FROM, and objects of semi-joins", () => {
 		expect(at("x = [SELECT Id FROM Accou|nt]")).toEqual({
 			kind: "object",
@@ -68,10 +87,7 @@ describe("names in inline SOQL", () => {
 		// Outside any query.
 		expect(at("String na|me = 'x';")).toBeUndefined();
 		expect(at("list[i|]; Integer[] a = new Integer[] { 1 };")).toBeUndefined();
-		// Child relationships and polymorphic fields: not resolved here.
-		expect(
-			at("x = [SELECT Id, (SELECT Na|me FROM Contacts) FROM Account]"),
-		).toEqual({ kind: "other" });
+		// Polymorphic fields: not resolved here.
 		expect(
 			at("x = [SELECT TYPEOF What WHEN Account THEN Na|me END FROM Event]"),
 		).toEqual({ kind: "other" });

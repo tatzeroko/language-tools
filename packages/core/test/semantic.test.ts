@@ -162,6 +162,25 @@ describe("expression resolution", () => {
 		expect(define(QUERY, "SELECT")).toEqual([]);
 	});
 
+	it("reads child-relationship subqueries through the child's lookup", () => {
+		const QUERY = "/w/app/classes/Children.cls";
+		const { define } = workspace({
+			[QUERY]: `public class Children {
+	List<Order__c> rows = [SELECT Id, (SELECT Total__c FROM Kids__r) FROM Order__c];
+	List<Order__c> none = [SELECT Id, (SELECT Total__c FROM Others__r) FROM Order__c];
+}`,
+		});
+		expect(define(QUERY, "Total__c FROM Kids")).toEqual([
+			"Total__c.field-meta.xml:1 Total__c",
+		]);
+		// The relationship leads to the lookup that names it.
+		expect(define(QUERY, "Kids__r")).toEqual([
+			"Parent__c.field-meta.xml:1 Parent__c",
+		]);
+		expect(define(QUERY, "Total__c FROM Others")).toEqual([]);
+		expect(define(QUERY, "Others__r")).toEqual([]);
+	});
+
 	it("gives nothing for unknown receivers and variables", () => {
 		expect(define(USE, "run();\n\t\tString")).toEqual([]);
 		expect(define(USE, "run = 'run'")).toEqual([]);

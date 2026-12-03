@@ -8,8 +8,19 @@ export type SoqlPlace =
 			readonly path: ReadonlyArray<string>;
 			/** Which part of the path the offset is in. */
 			readonly segment: number;
+			/**
+			 * In a child-relationship subquery, the parent query's object: then
+			 * `object` is the relationship (`Kids__r`), not an object.
+			 */
+			readonly parent?: string;
 	  }
 	| { readonly kind: "object"; readonly object: string }
+	/** The relationship a child subquery reads: `(SELECT … FROM Kids__r)`. */
+	| {
+			readonly kind: "relationship";
+			readonly parent: string;
+			readonly relationship: string;
+	  }
 	/** In the query, but neither: a keyword, a string, an alias. Not Apex. */
 	| { readonly kind: "other" };
 
@@ -82,10 +93,15 @@ export function soqlAt(text: string, offset: number): SoqlPlace | undefined {
 	if (before.endsWith(":")) return undefined;
 	if (/\btypeof\b/i.test(own)) return OTHER;
 	const semiJoin = start === 0 || /\bin\s*\(\s*$/i.test(query.slice(0, start));
+	// A child-relationship subquery reads a relationship of the parent's object.
+	const parent = semiJoin
+		? undefined
+		: /\bfrom\s+([A-Za-z_]\w*)/i.exec(blankSubqueries(query))?.[1];
+	if (!semiJoin && parent === undefined) return OTHER;
 	if (left === objectAt && name === object)
-		// A child-relationship subquery names a relationship, not an object.
-		return semiJoin ? { kind: "object", object } : OTHER;
-	if (!semiJoin) return OTHER;
+		return parent === undefined
+			? { kind: "object", object }
+			: { kind: "relationship", parent, relationship: object };
 	// The object's alias, and aliases of aggregates (`COUNT(Id) total`).
 	if (left > objectAt && left <= objectAt + object.length + 1) return OTHER;
 	if (before.endsWith(")")) return OTHER;
@@ -101,7 +117,10 @@ export function soqlAt(text: string, offset: number): SoqlPlace | undefined {
 			: parts;
 	const segment =
 		path.length - (own.slice(local, right).match(/\./g)?.length ?? 0) - 1;
-	return segment < 0 ? OTHER : { kind: "field", object, path, segment };
+	if (segment < 0) return OTHER;
+	return parent === undefined
+		? { kind: "field", object, path, segment }
+		: { kind: "field", object, path, segment, parent };
 }
 
 /** Replaces the contents of quoted strings with spaces. */
