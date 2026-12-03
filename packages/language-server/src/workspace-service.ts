@@ -133,6 +133,10 @@ export class WorkspaceService {
 		return completeInTemplate(lwc, model, file, text, offset);
 	}
 
+	apexHover(file: string, text: string, offset: number) {
+		return this.workspace.apexHover(file, text, offset);
+	}
+
 	templateHover(file: string, text: string, offset: number) {
 		return this.workspace.templateHover(file, text, offset, (path) =>
 			this.readText(path),

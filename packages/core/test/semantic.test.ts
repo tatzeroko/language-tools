@@ -162,6 +162,40 @@ describe("expression resolution", () => {
 		expect(define(QUERY, "SELECT")).toEqual([]);
 	});
 
+	it("describes labels and inline query names on hover in Apex", () => {
+		const QUERY = "/w/app/classes/Hover.cls";
+		const source = `public class Hover {
+	String a = Label.Greeting;
+	List<Order__c> rows = [SELECT Total__c, Parent__r.Total__c, (SELECT Id FROM Kids__r) FROM Order__c WHERE Total__c > :limit];
+	String b = Label.Missing;
+}`;
+		const { ws } = workspace({
+			[QUERY]: source,
+			"/w/app/labels/CustomLabels.labels-meta.xml":
+				"<CustomLabels><labels><fullName>Greeting</fullName><value>Hello there</value></labels></CustomLabels>",
+		});
+		const hover = (needle: string, nth = 0) => {
+			let at = -1;
+			for (let k = 0; k <= nth; k++) at = source.indexOf(needle, at + 1);
+			return ws.apexHover(QUERY, source, at + 1);
+		};
+		expect(hover("Greeting")).toBe(
+			"```apex\nString Label.Greeting\n```\nHello there",
+		);
+		expect(hover("Total__c")).toBe("`Order__c.Total__c`: Currency");
+		expect(hover("Total__c", 1)).toBe("`Order__c.Total__c`: Currency");
+		expect(hover("Parent__r")).toBe("`Order__c.Parent__c`: Lookup to Order__c");
+		expect(hover("Kids__r")).toBe(
+			"`Kids__r`: `Order__c` records whose `Parent__c` is this `Order__c`",
+		);
+		expect(hover("Order__c WHERE")).toBe("`Order__c`: object");
+		// Not certain, or Apex's own: no hover.
+		expect(hover("Missing")).toBeUndefined();
+		expect(hover("limit")).toBeUndefined();
+		expect(hover("rows")).toBeUndefined();
+		expect(hover("SELECT")).toBeUndefined();
+	});
+
 	it("reads child-relationship subqueries through the child's lookup", () => {
 		const QUERY = "/w/app/classes/Children.cls";
 		const { define } = workspace({

@@ -297,7 +297,9 @@ function* schemaImports(
 }
 
 /** `Currency`, `Lookup to Account`; a described field has only its Apex type. */
-function fieldKind(field: NonNullable<ReturnType<SObjectIndex["field"]>>) {
+export function fieldKind(
+	field: NonNullable<ReturnType<SObjectIndex["field"]>>,
+) {
 	const kind = field.type || field.apexType || "field";
 	return field.referenceTo ? `${kind} to ${field.referenceTo}` : kind;
 }
