@@ -53,7 +53,13 @@ export function isOurs(
 	projects: ProjectLookup | undefined,
 	from: string,
 	span: Span,
+	/** The request is inside an inline SOQL query in Apex. */
+	place: { readonly inQuery?: boolean } = {},
 ): boolean {
+	// Salesforce's Apex server answers nothing inside a query (checked with
+	// its extension installed), so every answer there is ours, also one that
+	// leads into its describe classes in .sfdx/tools/sobjects.
+	if (place.inQuery === true && APEX.test(from)) return true;
 	// TypeScript answers in component scripts, but never with places in
 	// templates. Aura's scripts (`$A.get("$Label.c.x")`) have no such plugin.
 	if (/\.(js|ts)$/.test(from) && !/[\\/]aura[\\/]/.test(from))
@@ -93,10 +99,18 @@ export function completesInTemplate(
 	options: RoutingOptions,
 	projects: ProjectLookup | undefined,
 	file: string,
+	/** The component script an item or hover is about, when known. */
+	component?: string,
 ): boolean {
 	if (!LWC_TEMPLATE.test(file)) return false;
-	return !(
-		options.officialLwc === true &&
-		projects?.knownToOfficialLwc?.(file) === true
+	if (
+		options.officialLwc !== true ||
+		projects?.knownToOfficialLwc?.(file) !== true
+	)
+		return true;
+	// In a template Salesforce's server reads, it answers for the components
+	// it finds; the others are still ours.
+	return (
+		component !== undefined && projects.knownToOfficialLwc(component) !== true
 	);
 }

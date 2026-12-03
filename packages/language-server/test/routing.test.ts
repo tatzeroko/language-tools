@@ -27,6 +27,16 @@ describe("which answers are ours", () => {
 		).toBe(false);
 	});
 
+	it("answers in inline SOQL, where Salesforce's Apex server does not", () => {
+		// A field of a standard object leads into Salesforce's own describe class.
+		const target = span("/a/.sfdx/tools/sobjects/standardObjects/Contact.cls");
+		const officialApex = { officialApex: true };
+		expect(isOurs(officialApex, projects(), "/a/Use.cls", target)).toBe(false);
+		expect(
+			isOurs(officialApex, projects(), "/a/Use.cls", target, { inQuery: true }),
+		).toBe(true);
+	});
+
 	it("answers within projects Salesforce's Apex server does not read", () => {
 		// Nested project /b: that server finds none of its classes.
 		expect(
@@ -103,6 +113,27 @@ describe("which answers are ours", () => {
 			true,
 		);
 		expect(completesInTemplate({}, projects(), "/a/aura/x/x.cmp")).toBe(false);
+	});
+
+	it("completes components Salesforce's LWC server does not find, also in its templates", () => {
+		// As if /a/flat/lwc/… were a package directory's `lwc` folder, which
+		// that server skips.
+		const lookup: ProjectLookup = {
+			...projects(),
+			knownToOfficialLwc: (file) =>
+				file.startsWith("/a/") && !file.startsWith("/a/flat/"),
+		};
+		const host = "/a/lwc/host/host.html";
+		const options = { officialLwc: true };
+		expect(
+			completesInTemplate(options, lookup, host, "/a/lwc/card/card.js"),
+		).toBe(false);
+		expect(
+			completesInTemplate(options, lookup, host, "/a/flat/lwc/card/card.js"),
+		).toBe(true);
+		expect(
+			isOurs(options, lookup, host, span("/a/flat/lwc/card/card.js")),
+		).toBe(true);
 	});
 
 	it("answers in Aura scripts, which TypeScript does not cover", () => {

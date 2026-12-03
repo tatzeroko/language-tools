@@ -1,5 +1,5 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { normalizePath, type Span } from "@tatzeroko/core";
+import { normalizePath, type Span, soqlAt } from "@tatzeroko/core";
 import {
 	CompletionItemKind,
 	createConnection,
@@ -165,10 +165,11 @@ export const startServer = () => {
 		const request = at(textDocument.uri, position);
 		if (!service || !request) return null;
 		const { file, text, offset } = request;
+		const place = { inQuery: soqlAt(text, offset) !== undefined };
 		return locations(
 			service
 				.definitions(file, text, offset)
-				.filter((span) => ours(file, span)),
+				.filter((span) => isOurs(options, service, file, span, place)),
 		);
 	});
 
@@ -176,15 +177,19 @@ export const startServer = () => {
 		const request = at(textDocument.uri, position);
 		if (!service || !request) return null;
 		const { file, text, offset } = request;
-		if (!completesInTemplate(options, service, file)) return null;
+		if (!/\.html$/.test(file)) return null;
 		const result = service.templateCompletion(file, text, offset);
 		const document = documents.get(textDocument.uri);
 		if (!result || !document) return null;
+		const items = result.items.filter((item) =>
+			completesInTemplate(options, service, file, item.file),
+		);
+		if (items.length === 0) return null;
 		const range = {
 			start: document.positionAt(result.replace.offset),
 			end: document.positionAt(result.replace.offset + result.replace.length),
 		};
-		return result.items.map((item) => ({
+		return items.map((item) => ({
 			label: item.label,
 			kind:
 				item.kind === "tag"
@@ -204,7 +209,13 @@ export const startServer = () => {
 			const value = service.apexHover(file, text, offset);
 			return value ? { contents: { kind: "markdown", value } } : null;
 		}
-		if (!completesInTemplate(options, service, file)) return null;
+		if (
+			!completesInTemplate(options, service, file) &&
+			!service
+				.definitions(file, text, offset)
+				.some((span) => completesInTemplate(options, service, file, span.file))
+		)
+			return null;
 		const value = await service.templateHover(file, text, offset);
 		return value ? { contents: { kind: "markdown", value } } : null;
 	});

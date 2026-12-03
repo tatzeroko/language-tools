@@ -269,6 +269,19 @@ export class SObjectIndex {
 		return child ? `List<${child.object}>` : undefined;
 	}
 
+	/**
+	 * The object a field leads to along a path (`Parent__r.Name`,
+	 * `Account.Name`): its lookup's `referenceTo`, or for a described field
+	 * its Apex type when that names one object (not `SObject`, `Name` or a
+	 * list). Empty when the field leads nowhere decided.
+	 */
+	target(field: SObjectField, fromFile: string): string {
+		if (field.referenceTo) return field.referenceTo;
+		const type = field.apexType;
+		if (!type || !/^\w+$/.test(type) || /^sobject$/i.test(type)) return "";
+		return this.object(type, fromFile) ? type : "";
+	}
+
 	/** Apex type of a field access, for chained resolution. */
 	fieldType(
 		object: string,

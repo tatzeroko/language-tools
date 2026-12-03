@@ -283,7 +283,7 @@ function* schemaImports(
 			for (const name of path) {
 				field = input.sobjects.field(current, name, from);
 				if (!field) break;
-				current = field.referenceTo ?? "";
+				current = input.sobjects.target(field, from);
 			}
 			if (field && path.length > 0)
 				yield {

@@ -133,6 +133,28 @@ describe("WorkspaceService", () => {
 		});
 	});
 
+	it("knows which components Salesforce's LWC server finds", async () => {
+		// Its server takes the folder up to `/lwc/` from paths relative to the
+		// package directory, so `app/lwc/…` (as in beforeEach) is not found.
+		write("app/main/default/lwc/card/card.js", "export const a = 1;");
+		write(
+			"nested/sfdx-project.json",
+			'{"packageDirectories":[{"path":"src"}]}',
+		);
+		write("nested/src/main/default/lwc/deep/deep.js", "export const a = 1;");
+		await changed(
+			"app/main/default/lwc/card/card.js",
+			"nested/sfdx-project.json",
+			"nested/src/main/default/lwc/deep/deep.js",
+		);
+		const known = (file: string) => service.knownToOfficialLwc(at(file));
+		expect({
+			flat: known("app/lwc/btn/btn.js"),
+			standard: known("app/main/default/lwc/card/card.js"),
+			nested: known("nested/src/main/default/lwc/deep/deep.js"),
+		}).toEqual({ flat: false, standard: true, nested: false });
+	});
+
 	it("reports counts, timings and manifest problems", async () => {
 		write("other/sfdx-project.json", '{"packageAliases":{"X":"nope"}}');
 		write(

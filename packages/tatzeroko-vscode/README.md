@@ -64,8 +64,12 @@ affected answers fall back to TypeScript's own and nothing else stops working.
 
 Tatzeroko answers only when the files in your workspace decide the answer, and otherwise gives none. So:
 
-- Standard objects, fields and relationships without metadata files in the project (for example `Contacts` in a
-  subquery) are not resolved, nor are `TYPEOF` clauses and dynamic queries in strings.
+- Standard fields and relationships in inline SOQL (`Account.AccountNumber`) are resolved from the describe files
+  Salesforce's extension writes to `.sfdx/tools/sobjects` (**SFDX: Refresh SObject Definitions**) when the project has
+  them, and otherwise not. Child relationships of standard objects (`Contacts` in a subquery), the standard object after
+  `FROM`, `TYPEOF` clauses and dynamic queries in strings are not resolved.
+- Template expressions (`{property}`): completion and go to definition come from Salesforce's LWC extension, in the
+  project it reads; Tatzeroko does not provide them, nor types for them.
 - Apex local variables and parameters, Apex completion and hover on Apex classes and methods are left to Salesforce's
   Apex extension. It reads only the first workspace folder's project, so in nested projects there is no Apex completion
   and no type hover in Apex; go to definition works there.

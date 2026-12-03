@@ -224,10 +224,17 @@ export class WorkspaceService {
 
 	/**
 	 * Salesforce's LWC server reads the first workspace folder's
-	 * `sfdx-project.json` and finds components in its package directories.
+	 * `sfdx-project.json` and finds components in its package directories,
+	 * but only where a folder lies between the package directory and `lwc`
+	 * (`app/main/default/lwc/x`, not `app/lwc/x`): it takes the module folder
+	 * from paths relative to the package directory with `/^(.*\/lwc)\//`.
 	 */
 	knownToOfficialLwc(file: string): boolean {
-		return this.inFirstFolderProject(file);
+		if (!this.inFirstFolderProject(file)) return false;
+		const path = normalizePath(file);
+		const unit = this.workspace.model.unitOf(path);
+		if (!unit || !path.startsWith(`${unit.root}/`)) return false;
+		return /^.+\/lwc\//.test(path.slice(unit.root.length + 1));
 	}
 
 	/** Salesforce's Apex server indexes the same project, and only it. */
