@@ -5,12 +5,16 @@ import {
 	isInside,
 	isNamedByPath,
 	isRelevantPath,
+	lwcImports,
+	NAMED_FILE,
+	namedExport,
 	namedKindOf,
 	normalizePath,
 	type ProjectTypings,
 	SemanticWorkspace,
 	type Span,
 	scanWorkspace,
+	VIRTUAL_FOLDER,
 } from "@tatzeroko/core";
 
 export type ServiceOptions = {
@@ -134,8 +138,15 @@ export class WorkspaceService {
 		return this.open.get(file);
 	}
 
-	/** Declaration of the Apex method a script's name refers to. */
-	signature(file: string, text: string, offset: number): string | undefined {
+	/**
+	 * What a script's name refers to, for hovers TypeScript cannot give: the
+	 * declaration of an Apex method, or a label's or field's type and text.
+	 */
+	signature(
+		file: string,
+		text: string,
+		offset: number,
+	): { signature: string; documentation?: string } | undefined {
 		const module = this.workspace.moduleAt(file, text, offset);
 		const root = this.workspace.model.projectOf(file)?.root;
 		const typings = this.typings.find((project) => project.root === root);
@@ -143,9 +154,35 @@ export class WorkspaceService {
 		const declaration = /^declare const (\w+): \{ (.*); new \(/m.exec(
 			typings.files[typings.modules[module]] ?? "",
 		);
-		return declaration
-			? `${declaration[1]}${declaration[2]}`.replace(/\b_\./g, "")
-			: undefined;
+		if (declaration)
+			return {
+				signature: `${declaration[1]}${declaration[2]}`.replace(/\b_\./g, ""),
+			};
+		const named =
+			typings.files[`${typings.root}${VIRTUAL_FOLDER}${NAMED_FILE}`];
+		const name = namedExport(module);
+		// A comment's lines all start with " *", so it cannot reach past the
+		// declaration above.
+		const found =
+			named &&
+			new RegExp(
+				`(?:^/\\*\\*\\n((?: \\*.*\\n)*?) \\*/\\n)?^export declare const ${name.replace(/\$/g, "\\$")}: (.*);$`,
+				"m",
+			).exec(named);
+		if (!found) return undefined;
+		const local =
+			lwcImports(text).find((entry) => entry.module === module)?.local ??
+			"default";
+		const documentation = found[1]
+			?.trimEnd()
+			.split("\n")
+			.map((line) => line.replace(/^ \* ?/, ""))
+			.join("\n")
+			.replace(/\*\\\//g, "*/");
+		return {
+			signature: `const ${local}: ${found[2]}`,
+			...(documentation ? { documentation } : {}),
+		};
 	}
 
 	async references(

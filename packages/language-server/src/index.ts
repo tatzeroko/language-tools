@@ -200,12 +200,14 @@ export const startServer = () => {
 			const request = at(textDocument.uri, position);
 			if (!service || !request) return null;
 			const { file, text, offset } = request;
-			const signature = service.signature(file, text, offset) ?? null;
+			const described = service.signature(file, text, offset);
+			const signature = described?.signature ?? null;
+			const documentation = described?.documentation ?? null;
 			const definitions = await locations(
 				service.definitions(file, text, offset),
 			);
 			if (signature || definitions.length > 0)
-				return { definitions, signature, hover: null };
+				return { definitions, signature, documentation, hover: null };
 			const hover = await overlay?.hover(file, offset);
 			const target = hover?.definition;
 			const start = target && { line: target.line, character: target.column };

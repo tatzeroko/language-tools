@@ -22,6 +22,8 @@ type Position = { readonly line: number; readonly character: number };
 type ScriptAnswer = {
 	readonly definitions: ReadonlyArray<unknown>;
 	readonly signature: string | null;
+	/** Shown below the signature: a label's text, what a field is. */
+	readonly documentation?: string | null;
 	readonly hover: string | null;
 } | null;
 
@@ -114,7 +116,10 @@ export function correctNativeTypeScript(
 				if (!signature) {
 					return result;
 				}
-				const value = `\`\`\`typescript\n${signature}\n\`\`\``;
+				const documentation = answer?.signature
+					? answer.documentation
+					: undefined;
+				const value = `\`\`\`typescript\n${signature}\n\`\`\`${documentation ? `\n\n${documentation}` : ""}`;
 				const range = (result as { range?: unknown } | null)?.range;
 				return {
 					contents: { kind: "markdown", value },
