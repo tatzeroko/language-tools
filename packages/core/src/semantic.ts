@@ -809,7 +809,7 @@ export class SemanticWorkspace {
 			const field = this.sobjects.field(current, name, from);
 			if (!field) return [];
 			if (i === fields.length - 1) return [fieldSymbol(field)];
-			current = field.referenceTo ?? "";
+			current = this.sobjects.target(field, from);
 		}
 		return [];
 	}
@@ -857,7 +857,7 @@ export class SemanticWorkspace {
 			const field = this.sobjects.field(current, name, file);
 			if (!field) return undefined;
 			if (i === place.segment) return { object: current, field };
-			current = field.referenceTo ?? "";
+			current = this.sobjects.target(field, file);
 		}
 		return undefined;
 	}

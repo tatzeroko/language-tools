@@ -19,6 +19,22 @@ const names = (answers: ReadonlyArray<Answer>) =>
 			"targetUri" in l ? [l.targetUri, l.targetRange] : [l.uri, l.range];
 		return `${path.basename(uri.fsPath)}:${range.start.line + 1}`;
 	});
+/**
+ * The places VS Code shows: it merges answers of several extensions that lead
+ * to the same file and range, so each place must be listed once after that.
+ */
+const shown = (answers: ReadonlyArray<Answer>) => {
+	const exact = new Map<string, Answer>();
+	for (const l of answers) {
+		const [uri, range] =
+			"targetUri" in l ? [l.targetUri, l.targetRange] : [l.uri, l.range];
+		exact.set(
+			`${uri.toString()}#${range.start.line}:${range.start.character}-${range.end.line}:${range.end.character}`,
+			l,
+		);
+	}
+	return names([...exact.values()]);
+};
 
 suite("with the official Salesforce extensions", () => {
 	suiteSetup(async () => {
@@ -82,7 +98,7 @@ suite("with the official Salesforce extensions", () => {
 		const position = document.positionAt(
 			document.getText().indexOf("search(String") + 1,
 		);
-		const references = names(
+		const references = shown(
 			await poll(
 				async () =>
 					(await vscode.commands.executeCommand<Answer[]>(
@@ -100,35 +116,44 @@ suite("with the official Salesforce extensions", () => {
 		assert.strictEqual(new Set(apex).size, apex.length);
 	});
 
-	test("leaves Apex within a project to Salesforce, without duplicates", async function () {
+	test("answers Apex beside Salesforce, each place shown once", async function () {
 		this.timeout(240000);
 		const caller = await open("classes/ContactCaller.cls");
 		const call = caller.positionAt(caller.getText().indexOf("search(") + 1);
 		const started = Date.now();
-		const definitions = names(
+		// Tatzeroko gives no hover on an Apex class, so a hover is Salesforce's
+		// server answering, and from then on its definitions too.
+		const hover = hoverText(
 			await poll(
 				async () =>
-					(await vscode.commands.executeCommand<Answer[]>(
-						"vscode.executeDefinitionProvider",
+					(await vscode.commands.executeCommand<vscode.Hover[]>(
+						"vscode.executeHoverProvider",
 						caller.uri,
-						call,
+						caller.positionAt(caller.getText().indexOf("ContactController")),
 					)) ?? [],
-				(list) => list.length > 0,
+				(list) => hoverText(list).trim() !== "",
 				180000,
 			),
 		);
 		console.log(
-			`apex definition: ${definitions} after ${Date.now() - started}ms`,
+			`apex server ready after ${Date.now() - started}ms: ${hover.replace(/\s+/g, " ").slice(0, 80)}`,
 		);
-		// Tatzeroko never answers this, so an answer proves the server is ready.
-		if (definitions.length === 0) {
+		if (hover.trim() === "") {
 			console.log("SKIPPED: the Salesforce Apex server never answered");
 			this.skip();
 		}
-		assert.strictEqual(new Set(definitions).size, definitions.length);
+		const answers =
+			(await vscode.commands.executeCommand<Answer[]>(
+				"vscode.executeDefinitionProvider",
+				caller.uri,
+				call,
+			)) ?? [];
+		console.log(`apex definition: ${names(answers)}`);
+		// Both lead to the same place, which VS Code shows once.
+		assert.deepStrictEqual(shown(answers), ["ContactController.cls:8"]);
 
 		const target = await open("classes/ContactController.cls");
-		const references = names(
+		const references = shown(
 			(await vscode.commands.executeCommand<Answer[]>(
 				"vscode.executeReferenceProvider",
 				target.uri,

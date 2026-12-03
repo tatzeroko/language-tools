@@ -900,6 +900,8 @@ export class FileResolver {
 					type: this.join(i, end - 1),
 					offset: this.tokens.start[at],
 				};
+				// The name being declared is that variable, never a type spelled alike.
+				if (at === token) return found;
 				const inHeader = before === LPAREN || this.word(i - 1) === "when";
 				// `Foo foo = Foo.make()`: not in scope until its statement ends.
 				if (!inHeader && after === EQ && this.statementEnd(at) >= token)
