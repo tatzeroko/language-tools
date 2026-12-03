@@ -84,8 +84,10 @@ imports, and replaces hovers that fell back to `any`.
   each in a throw-away profile: `default`; `coexistence` (Salesforce's Apex and
   LWC extensions); `native` (TypeScript 7). `--vsix` runs a suite against an
   installed VSIX.
-- CI: units and `default` on three systems; the VSIX built once and tested
-  installed on three systems; `coexistence` and `native` on pull requests that
-  touch sources and on `develop/next`.
+- CI (`ci.yml`, every pull request and `main`): lint, build, typecheck, unit
+  tests, packed npm packages, and the VSIX tested installed with `default` on
+  Linux. `verify.yml`, by hand before a release: four systems, `default` on
+  macOS and Windows, `coexistence`, `native` and accuracy. See
+  [releasing](releasing.md).
 - Accuracy on public projects: `experiments/accuracy.mjs` (floors in CI) and
   `experiments/oracle/` (independent checkers).

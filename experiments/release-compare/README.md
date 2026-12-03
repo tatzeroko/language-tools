@@ -243,7 +243,7 @@ shared files), not additional source files of the project.
 
 ## CI
 
-The VSIX this harness builds is the one CI tests (`vscode-packaged` in
+The VSIX this harness builds is the one CI tests (the `vscode` job in
 `.github/workflows/ci.yml`). The comparison itself is not in CI:
 
 a job would look like this (Ubuntu, one at a time, results as an artifact):

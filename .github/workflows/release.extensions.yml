@@ -21,6 +21,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: release-extension
+  cancel-in-progress: false
+
 jobs:
   build:
     # Safety guard: only release from the canonical repository.
