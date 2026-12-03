@@ -145,3 +145,6 @@ dist
 *.vsix
 
 experiments/**/node_modules
+
+# VSIX builds of scripts/package-vsix.mjs
+/vsix/
