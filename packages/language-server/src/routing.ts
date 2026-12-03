@@ -69,8 +69,9 @@ export function isOurs(
 }
 
 /**
- * Whether completion in a template is ours: Salesforce's LWC server completes
- * tags and attributes in the project it reads, and only there.
+ * Whether completion and hover in a template are ours: Salesforce's LWC
+ * server completes and describes tags and attributes in the project it reads,
+ * and only there.
  */
 export function completesInTemplate(
 	options: RoutingOptions,

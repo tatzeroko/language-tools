@@ -71,6 +71,8 @@ export const startServer = () => {
 				textDocumentSync: TextDocumentSyncKind.Incremental,
 				definitionProvider: true,
 				// Tags and attributes in templates; see completesInTemplate.
+				// Tags and attributes in templates, as completion is.
+				hoverProvider: true,
 				completionProvider: { triggerCharacters: ["<", "-", " "] },
 				referencesProvider: true,
 			},
@@ -191,6 +193,15 @@ export const startServer = () => {
 			detail: item.kind === "tag" ? "Lightning web component" : "@api property",
 			textEdit: { range, newText: item.label },
 		}));
+	});
+
+	connection.onHover(async ({ textDocument, position }) => {
+		const request = at(textDocument.uri, position);
+		if (!service || !request) return null;
+		const { file, text, offset } = request;
+		if (!completesInTemplate(options, service, file)) return null;
+		const value = await service.templateHover(file, text, offset);
+		return value ? { contents: { kind: "markdown", value } } : null;
 	});
 
 	// For clients that replace TypeScript 7's own answers in scripts.
