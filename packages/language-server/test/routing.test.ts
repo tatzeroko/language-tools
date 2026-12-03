@@ -35,6 +35,14 @@ describe("which answers are ours", () => {
 		).toBe(true);
 	});
 
+	it("answers in Aura scripts, which TypeScript does not cover", () => {
+		const from = "/a/aura/x/xHelper.js";
+		expect(isOurs({}, projects(), from, span("/a/labels/L.labels"))).toBe(true);
+		expect(
+			isOurs({}, projects(), "C:\\a\\aura\\x\\xHelper.js", span("/a/L")),
+		).toBe(true);
+	});
+
 	it("leaves scripts to TypeScript, except places in templates", () => {
 		const from = "/a/lwc/x/x.js";
 		expect(isOurs({}, projects(), from, span("/a/Svc.cls"))).toBe(false);

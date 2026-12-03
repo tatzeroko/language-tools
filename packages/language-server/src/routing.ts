@@ -33,8 +33,9 @@ export function isOurs(
 	from: string,
 	span: Span,
 ): boolean {
-	// TypeScript answers in scripts, but never with places in templates.
-	if (/\.(js|ts)$/.test(from))
+	// TypeScript answers in component scripts, but never with places in
+	// templates. Aura's scripts (`$A.get("$Label.c.x")`) have no such plugin.
+	if (/\.(js|ts)$/.test(from) && !/[\\/]aura[\\/]/.test(from))
 		return options.scriptNavigation === true || span.file.endsWith(".html");
 	if (!APEX.test(from) || !APEX.test(span.file)) return true;
 	if (projects?.sameProject(from, span.file) === false)
