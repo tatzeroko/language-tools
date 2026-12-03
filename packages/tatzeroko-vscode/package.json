@@ -62,7 +62,8 @@
 		"test": "pnpm run test:compile && node scripts/vscode-test.mjs default",
 		"test:native": "pnpm run test:compile && node scripts/vscode-test.mjs native",
 		"test:coexistence": "pnpm run test:compile && node scripts/vscode-test.mjs coexistence",
-		"test:isolation": "node --test scripts/isolation.test.mjs"
+		"test:isolation": "node --test scripts/isolation.test.mjs",
+		"test:lwc-completion": "pnpm run test:compile && node scripts/vscode-test.mjs lwc-completion"
 	},
 	"dependencies": {
 		"@tatzeroko/language-server": "workspace:*",
