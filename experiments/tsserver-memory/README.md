@@ -49,13 +49,26 @@ through the inspector after two full collections. Two rounds, identical.
 
 - The declarations retain 24 MB of heap: labels and schema 16 MB (about 890
   one-line stub files and the shared file), Apex 4 MB, the rest 4 MB.
+- The extra program files are the declarations themselves (one-line stubs
+  and shared files held in memory), not more source files of the project.
 - In packaged sessions (`../release-compare`), NPSP's tsserver reached
-  ~580 MB RSS against ~405 MB for v0.2.0. Its tsserver log lists 1,355 files
-  in NPSP's configured project against 516, the difference being these
-  declarations; retained heap explains about 24 MB of the gap. The rest is
-  RSS high water from type-checking work v0.2.0 never did: there, imports
-  stayed unresolved and every probe failed (inference, not measured
-  separately).
+  ~580 MB RSS against ~405 MB for v0.2.0. That compares different workloads
+  (v0.2.0's probes failed, the candidate's resolved and were checked), so it
+  is not the declarations' cost, which the equal-workload rows here measure.
+  What the remaining difference consists of has not been measured.
+
+## NPSP, 20 scripts, TypeScript 6.0.3, independent re-run (2026-12-03)
+
+`--variants none,empty,full --rounds 2`, NPSP at f5072b4, macOS arm64, Node 24.
+
+| variant | RSS MB (median) | heap MB | program files |
+|---|---|---|---|
+| no plugin | 497 | 204 | 363 |
+| plugin, no declarations | 496 | 204 | 363 |
+| all declarations | 519 | 227 | 1,356 |
+
+Same workload in every row: the declarations cost about 22 MB RSS and 23 MB
+of heap.
 - Not pursued: one ambient file instead of the stubs (at most part of
   16 MB, and ambient declarations would override a project's own typings);
   trimming the shared file (6 MB, and a new import would show errors until
