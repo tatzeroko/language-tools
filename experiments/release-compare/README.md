@@ -231,7 +231,7 @@ Two kinds of numbers come out of this repository's benchmarks; keep them apart.
   workloads*: they show what using each version costs, not what a feature
   costs. In particular, NPSP's tsserver at ~405 MB (A) against ~580 MB (B) is
   not the cost of Tatzeroko's declarations.
-- **Equivalent-workload measurements** (`../tsserver-memory`): the same
+- **Equivalent-workload measurements** ([docs/research/tsserver-memory.md](../../docs/research/tsserver-memory.md)): the same
   scripts, the same requests, one tsserver per variant, with and without the
   plugin's declarations. These isolate the declarations' own cost: about
   +22 MB RSS and +23 MB heap on NPSP (TypeScript 6.0.3).

@@ -11,7 +11,6 @@ How the pieces fit at run time. The reasons behind them are in
 | `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Ships one bundle, `dist/index.js`. |
 | `packages/typescript-plugin` (`@tatzeroko/typescript-plugin`) | npm | A tsserver plugin that serves the typed declarations (`@salesforce/apex/…`, labels, schema, …) from memory. |
 | `packages/tatzeroko-vscode` | Marketplace | The extension: starts the server, hands typings to the plugin, adds the status command and the TypeScript 7 middleware. |
-| `packages/apex-multiproject-poc` | no | An experiment with Salesforce's Apex server per project ([decision 3](decisions/0003-apex-language-server.md)). Not shipped. |
 
 The extension's VSIX carries the server and the plugin from the workspace, not
 from npm (`scripts/package-vsix.mjs`), so the extension and the npm packages of

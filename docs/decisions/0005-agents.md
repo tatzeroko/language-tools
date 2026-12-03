@@ -1,6 +1,6 @@
 # 5. Semantic answers for coding agents
 
-Status: **prototype** in `experiments/agent-query`. No public API, no server product, nothing shipped.
+Status: **prototype**, archived ([research](../research/README.md)). No public API, no server product, nothing shipped.
 
 `@tatzeroko/core` already answers without an editor. The prototype adds a thin layer with one-shot JSON, a persistent
 line protocol and a minimal MCP listing over the same five questions: `symbol`, `references`, `at`, `impact`, `packages`.
@@ -38,7 +38,7 @@ transport. This does not depend on whether repositories are merged.
 Index flows, layouts, permission sets, Visualforce, Aura and Jest tests, or keep saying they are not. Measure whether
 agents finish tasks better, not only with fewer bytes; nothing here shows that. Diagnostics for agents were not built.
 
-## Benchmark with coding agents (`experiments/agent-query/bench`)
+## Benchmark with coding agents (`experiments/agent-query/bench`, archived)
 
 Claude Code, headless, read-only tools, no user settings, 10 questions on public projects with answers that do not
 come from our index (text search, an XML parser, a closure script, reading, traced runs). Five are questions text

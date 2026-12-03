@@ -1,5 +1,8 @@
 # Multi-project Apex LSP — feasibility report
 
+> Archived. The proof of concept is no longer in the repository; its source is at
+> [packages/apex-multiproject-poc](https://github.com/tatzeroko/tatzeroko/tree/7a4801f09cfe02f30b4b9f7b6c25b79e44d624a8/packages/apex-multiproject-poc). Outcome: [decision 3](../decisions/0003-apex-language-server.md).
+
 Status: PoC only, on branch `feat/multi-project-apex-lsp`. Everything is in `packages/apex-multiproject-poc/` (private, opt-in, not built by `pnpm -r build`). The production extension, language server, TypeScript plugin and the Salesforce monorepo are untouched. Nothing from the extended run is committed.
 
 Labels used below: **[Confirmed]** measured or read in source in this run; **[Prototype]** behaviour of our PoC code; **[Hypothesis]** plausible but unverified; **[Untested]** not exercised.

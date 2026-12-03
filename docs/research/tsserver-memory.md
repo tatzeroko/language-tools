@@ -1,5 +1,7 @@
 # What the plugin's declarations cost tsserver
 
+> Archived. The scripts are at [experiments/tsserver-memory](https://github.com/tatzeroko/tatzeroko/tree/7a4801f09cfe02f30b4b9f7b6c25b79e44d624a8/experiments/tsserver-memory); commands below refer to them.
+
 `run.mjs` starts a real tsserver for each variant on one workspace, opens the
 same LWC scripts and does what VS Code does with them: hover on each import,
 diagnostics, and completion with auto-imports. It then samples the server's

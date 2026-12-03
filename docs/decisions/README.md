@@ -1,6 +1,6 @@
-# Architecture decisions on `develop/next`
+# Architecture decisions
 
-Status of everything here: **proposed**, pending the review before `main`.
+Decisions 1 to 4 are what v0.3.0 implements. Decisions 5 and 6 are proposals that v0.3.0 does not implement.
 Measurements: Apple M5 Pro, macOS, Node 24, single runs unless noted.
 Corpora: NPSP `f5072b4`, NebulaLogger `b792ac8`, apex-recipes `2b45b37`, fflib `69ad914`.
 
