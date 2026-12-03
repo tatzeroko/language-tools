@@ -7,5 +7,6 @@
 	"access": "public",
 	"baseBranch": "main",
 	"updateInternalDependencies": "patch",
-	"ignore": ["tatzeroko-vscode"]
+	"ignore": ["tatzeroko-vscode"],
+	"privatePackages": { "version": false, "tag": false }
 }
