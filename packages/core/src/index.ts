@@ -2,6 +2,7 @@ export * from "./apex/facts";
 export { SymbolPool } from "./apex/symbol-pool";
 export * from "./index/apex-index";
 export * from "./index/infer";
+export * from "./index/soql";
 export * from "./lwc/facts";
 export * from "./lwc/lwc-index";
 export * from "./lwc/template-completion";

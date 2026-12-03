@@ -134,6 +134,34 @@ describe("expression resolution", () => {
 		]);
 	});
 
+	it("reads names in inline SOQL as the queried object's fields", () => {
+		const QUERY = "/w/app/classes/Query.cls";
+		const { define } = workspace({
+			[QUERY]: `public class Query {
+	void go(Decimal total__c) {
+		List<Order__c> rows = [SELECT Total__c, Parent__r.Total__c FROM Order__c WHERE Total__c > :total__c AND Id IN :Svc.load(null)];
+	}
+}`,
+		});
+		// Not the parameter of the same name, which only the bind names.
+		expect(define(QUERY, "Total__c,")).toEqual([
+			"Total__c.field-meta.xml:1 Total__c",
+		]);
+		expect(define(QUERY, "Parent__r")).toEqual([
+			"Parent__c.field-meta.xml:1 Parent__c",
+		]);
+		expect(define(QUERY, "Total__c FROM")).toEqual([
+			"Total__c.field-meta.xml:1 Total__c",
+		]);
+		expect(define(QUERY, "Order__c WHERE")).toEqual([
+			"Order__c.object-meta.xml:1 ",
+		]);
+		// Bind expressions stay Apex.
+		expect(define(QUERY, ":total__c")).toEqual([]);
+		expect(define(QUERY, ":Svc")).toEqual(["Svc.cls:1 Svc"]);
+		expect(define(QUERY, "SELECT")).toEqual([]);
+	});
+
 	it("gives nothing for unknown receivers and variables", () => {
 		expect(define(USE, "run();\n\t\tString")).toEqual([]);
 		expect(define(USE, "run = 'run'")).toEqual([]);

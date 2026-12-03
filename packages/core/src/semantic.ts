@@ -1,6 +1,7 @@
 import type { ApexMember } from "./apex/facts";
 import { ApexIndex, type IndexedType, platformName } from "./index/apex-index";
 import { type ApexReference, FileResolver } from "./index/infer";
+import { type SoqlPlace, soqlAt } from "./index/soql";
 import { type LwcImport, lwcImports, propertyOfAttribute } from "./lwc/facts";
 import { LwcIndex } from "./lwc/lwc-index";
 import { LinkIndex } from "./metadata/link-index";
@@ -581,6 +582,8 @@ export class SemanticWorkspace {
 		}
 		if (isDescribeFile(file)) return this.fieldSymbolsIn(file, offset);
 		if (isApexFile(file)) {
+			const query = soqlAt(text, offset);
+			if (query) return this.soqlSymbols(query, file);
 			const found = this.resolver(file, text)
 				.at(offset)
 				.references.flatMap((reference) => this.toSymbol(reference));
@@ -756,6 +759,25 @@ export class SemanticWorkspace {
 			const field = this.sobjects.field(current, name, from);
 			if (!field) return [];
 			if (i === fields.length - 1) return [fieldSymbol(field)];
+			current = field.referenceTo ?? "";
+		}
+		return [];
+	}
+
+	/** A name in inline SOQL: the queried object, or a field along a path. */
+	private soqlSymbols(place: SoqlPlace, file: string): Symbol_[] {
+		if (place.kind === "other") return [];
+		if (place.kind === "object") {
+			const view = this.sobjects.object(place.object, file);
+			return view?.file
+				? [{ kind: "object", file: view.file, name: view.name }]
+				: [];
+		}
+		let current = place.object;
+		for (const [i, name] of place.path.entries()) {
+			const field = this.sobjects.field(current, name, file);
+			if (!field) return [];
+			if (i === place.segment) return [fieldSymbol(field)];
 			current = field.referenceTo ?? "";
 		}
 		return [];
