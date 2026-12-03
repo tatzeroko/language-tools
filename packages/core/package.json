@@ -2,7 +2,7 @@
 	"name": "@tatzeroko/core",
 	"private": true,
 	"description": "Editor-independent Salesforce workspace model, Apex facts and symbol linking.",
-	"version": "0.0.0",
+	"version": "0.1.0",
 	"author": "Tatzeroko Contributors",
 	"license": "Apache-2.0",
 	"main": "dist/index.js",
