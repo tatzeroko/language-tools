@@ -274,6 +274,7 @@ function* schemaImports(
 						module,
 						type: SCHEMA_OBJECT,
 						source: { file, position: { line: 0, column: 0 } },
+						doc: `\`${object}\`: object`,
 					};
 				continue;
 			}
@@ -285,9 +286,20 @@ function* schemaImports(
 				current = field.referenceTo ?? "";
 			}
 			if (field && path.length > 0)
-				yield { module, type: SCHEMA_FIELD, source: field };
+				yield {
+					module,
+					type: SCHEMA_FIELD,
+					source: field,
+					doc: `\`${[object, ...path].join(".")}\`: ${fieldKind(field)}`,
+				};
 		}
 	}
+}
+
+/** `Currency`, `Lookup to Account`; a described field has only its Apex type. */
+function fieldKind(field: NonNullable<ReturnType<SObjectIndex["field"]>>) {
+	const kind = field.type || field.apexType || "field";
+	return field.referenceTo ? `${kind} to ${field.referenceTo}` : kind;
 }
 
 function renderNamed(

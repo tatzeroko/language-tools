@@ -448,6 +448,10 @@ describe("generated declarations", () => {
 		expect(named).toContain(
 			"export declare const schema$Order__c$$Total__c: { readonly fieldApiName: string; readonly objectApiName: string };",
 		);
+		// Hover names the field and what it is.
+		expect(named).toMatch(
+			/\/\*\*\n \* `Order__c\.Total__c`: \w+[^\n]*\n \*\/\nexport declare const schema\$Order__c\$\$Total__c/,
+		);
 		expect(named).not.toContain("Parent__c");
 		expect(typings.files["/w/.tatzeroko-virtual/named.d.ts.map"]).toContain(
 			"Total__c.field-meta.xml",
