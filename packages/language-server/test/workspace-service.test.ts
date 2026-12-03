@@ -63,6 +63,32 @@ describe("WorkspaceService", () => {
 		expect(project()?.modules["c/btn"]).toMatch(/lwc\/btn\/btn\.js$/);
 	});
 
+	it("describes label and schema imports for TypeScript 7's hover", async () => {
+		write(
+			"app/labels/CustomLabels.labels-meta.xml",
+			"<CustomLabels><labels><fullName>Hi</fullName><value>Hello */ there</value></labels></CustomLabels>",
+		);
+		const script =
+			'import greeting from "@salesforce/label/c.Hi";\nconst x = greeting;\n';
+		write("app/lwc/btn/btn.js", script);
+		await changed(
+			"app/labels/CustomLabels.labels-meta.xml",
+			"app/lwc/btn/btn.js",
+		);
+		const answer = service.signature(
+			at("app/lwc/btn/btn.js"),
+			script,
+			script.lastIndexOf("greeting"),
+		);
+		expect(answer).toEqual({
+			signature: "const greeting: string",
+			documentation: "Hello */ there",
+		});
+		expect(
+			service.signature(at("app/lwc/btn/btn.js"), script, script.length - 1),
+		).toBeUndefined();
+	});
+
 	it("reports counts, timings and manifest problems", async () => {
 		write("other/sfdx-project.json", '{"packageAliases":{"X":"nope"}}');
 		write(

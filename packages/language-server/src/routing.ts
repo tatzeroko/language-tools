@@ -67,3 +67,19 @@ export function isOurs(
 		projects?.nameDeclaredElsewhere(span.file) === true
 	);
 }
+
+/**
+ * Whether completion in a template is ours: Salesforce's LWC server completes
+ * tags and attributes in the project it reads, and only there.
+ */
+export function completesInTemplate(
+	options: RoutingOptions,
+	projects: ProjectLookup | undefined,
+	file: string,
+): boolean {
+	if (!LWC_TEMPLATE.test(file)) return false;
+	return !(
+		options.officialLwc === true &&
+		projects?.knownToOfficialLwc?.(file) === true
+	);
+}

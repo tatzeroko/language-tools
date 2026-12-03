@@ -62,6 +62,25 @@ suite("TypeScript 7", () => {
 		assert.match(text, /search\(params: \{ query\?: string \| null \}\)/);
 	});
 
+	test("shows a label's type and text on hover", async () => {
+		const position = document.positionAt(
+			document.getText().indexOf("greeting.toUpperCase"),
+		);
+		const text = await poll(
+			async () =>
+				hoverText(
+					await vscode.commands.executeCommand<vscode.Hover[]>(
+						"vscode.executeHoverProvider",
+						document.uri,
+						position,
+					),
+				),
+			(value) => value.includes("Hello from the fixture"),
+		);
+		assert.match(text, /const greeting: string/);
+		assert.match(text, /Hello from the fixture/);
+	});
+
 	test("goes to the Apex method, with one answer", async () => {
 		const position = document.positionAt(
 			document.getText().indexOf("search({"),

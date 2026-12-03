@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { isOurs, type ProjectLookup } from "../src/routing";
+import {
+	completesInTemplate,
+	isOurs,
+	type ProjectLookup,
+} from "../src/routing";
 
 const span = (file: string) => ({ file, offset: 0, length: 1 });
 const projects = (elsewhere: string[] = []): ProjectLookup => ({
@@ -57,6 +61,19 @@ describe("which answers are ours", () => {
 		expect(
 			isOurs(options, projects(), "/a/lwc/host/host.html", span("/a/L.labels")),
 		).toBe(true);
+	});
+
+	it("completes in templates where Salesforce's LWC extension does not", () => {
+		const root = "/a/lwc/host/host.html";
+		const nested = "/b/lwc/host/host.html";
+		expect(completesInTemplate({}, projects(), root)).toBe(true);
+		expect(completesInTemplate({ officialLwc: true }, projects(), root)).toBe(
+			false,
+		);
+		expect(completesInTemplate({ officialLwc: true }, projects(), nested)).toBe(
+			true,
+		);
+		expect(completesInTemplate({}, projects(), "/a/aura/x/x.cmp")).toBe(false);
 	});
 
 	it("answers in Aura scripts, which TypeScript does not cover", () => {
