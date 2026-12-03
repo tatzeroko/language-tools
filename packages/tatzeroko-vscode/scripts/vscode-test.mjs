@@ -52,22 +52,6 @@ const SUITES = {
 		"salesforce.salesforcedx-vscode-apex",
 		"salesforce.salesforcedx-vscode-lwc",
 	],
-	// Investigation, not in CI: what Salesforce's LWC extension completes.
-	"lwc-completion": [
-		"salesforce.salesforcedx-vscode-core",
-		"salesforce.salesforcedx-vscode-lwc",
-	],
-	// Investigation, not in CI: which Apex definitions cross projects.
-	"apex-cross": [
-		"salesforce.salesforcedx-vscode-core",
-		"salesforce.salesforcedx-vscode-apex",
-	],
-};
-
-/** Suites with a workspace of their own; the rest use apex-workspace. */
-const FIXTURES = {
-	"lwc-completion": "lwc-completion-workspace",
-	"apex-cross": "apex-cross-workspace",
 };
 
 function createRoot(label) {
@@ -92,11 +76,7 @@ function createRoot(label) {
 		mkdirSync(path.join(dirs.home, sub), { recursive: true });
 	}
 	cpSync(
-		path.join(
-			packageRoot,
-			"test-fixtures",
-			FIXTURES[label] ?? "apex-workspace",
-		),
+		path.join(packageRoot, "test-fixtures", "apex-workspace"),
 		dirs.workspace,
 		{
 			recursive: true,
