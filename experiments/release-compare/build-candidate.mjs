@@ -4,27 +4,18 @@
 //
 //   node build-candidate.mjs [--ref <commit>] [--work <folder>] [--extension-version 0.3.0] [--out <file.vsix>]
 //
-// Steps (workflow step in brackets):
-//  1. copy the working tree (tracked + untracked, not ignored files)
-//  2. pnpm install --frozen-lockfile (offline first)         [Install dependencies]
-//  3. changeset version: bumps the npm packages as the       [changesets/action, version]
-//     release PR would (the extension is ignored by changesets)
-//  4. pnpm build                                             [Build all packages]
-//  5. pnpm pack language-server and typescript-plugin        [changeset publish]  (*)
-//  6. set the extension version                              [Prepare VS Code extension version]
-//  7. remove workspace files, point the two dependencies     [Prepare isolated install]   (*)
-//     at the packed tarballs, npm install
-//  8. vsce package (runs vscode:prepublish)                  [Publish to Marketplace]     (*)
-// (*) Deviations, all forced by "do not publish": the workflow installs
-// @tatzeroko/* "*" from the npm registry after publishing them; here npm
-// installs the same packed tarballs from disk (what a local registry such as
-// .verdaccio/ would serve). `vsce package` instead of `vsce publish`.
+// Steps:
+//  1. copy the working tree (tracked + untracked, not ignored files) or --ref
+//  2. pnpm install --frozen-lockfile (offline first)
+//  3. changeset version: bumps the npm packages as the release PR would, so
+//     the packaged server and plugin carry their release versions
+//  4. scripts/package-vsix.mjs: the build CI and the release workflow use
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
 	copyFileSync,
+	existsSync,
 	mkdirSync,
-	readdirSync,
 	readFileSync,
 	rmSync,
 	writeFileSync,
@@ -50,7 +41,6 @@ if (
 	);
 const root = path.join(buildDir, `candidate-${stamp}`);
 const copy = path.join(root, "repo");
-const packs = path.join(root, "packs");
 const version = String(args.extensionVersion);
 const out = path.resolve(
 	args.out ??
@@ -92,11 +82,6 @@ const run = (cmd, argv, cwd, { allowFail = false } = {}) => {
 	}
 };
 const git = (...a) => run("git", a, repo).trim();
-const editJson = (file, edit) => {
-	const json = JSON.parse(readFileSync(file, "utf8"));
-	edit(json);
-	writeFileSync(file, `${JSON.stringify(json, null, "\t")}\n`);
-};
 
 // 1. Copy the sources: a commit (--ref, via `git archive`, so no checkout
 // is touched) or the working tree (tracked + untracked, not ignored).
@@ -158,47 +143,15 @@ const versions = Object.fromEntries(
 	]),
 );
 
-// 4. Build.
-run("pnpm", ["build"], copy);
-
-// 5. Pack what `changeset publish` would publish.
-mkdirSync(packs, { recursive: true });
-const tarballs = {};
-for (const p of ["language-server", "typescript-plugin"]) {
-	run(
-		"pnpm",
-		["pack", "--pack-destination", packs],
-		path.join(copy, "packages", p),
+// 4. Build and package exactly as CI and the release workflow do.
+const script = path.join(copy, "scripts", "package-vsix.mjs");
+if (!existsSync(script))
+	throw new Error(
+		"this revision predates scripts/package-vsix.mjs; compare it through its Marketplace VSIX",
 	);
-	const name = readdirSync(packs).find(
-		(f) => f.includes(p) && f.endsWith(".tgz"),
-	);
-	tarballs[`@tatzeroko/${p}`] = path.join(packs, name);
-}
-
-// 6. Extension version.
-const ext = path.join(copy, "packages", "tatzeroko-vscode");
-editJson(path.join(ext, "package.json"), (j) => {
-	j.version = version;
-});
-
-// 7. Isolated install, as end users resolve dependencies.
-rmSync(path.join(ext, "node_modules"), { recursive: true, force: true });
-for (const f of ["pnpm-workspace.yaml", "pnpm-lock.yaml", "package.json"])
-	rmSync(path.join(copy, f), { force: true });
-editJson(path.join(ext, "package.json"), (j) => {
-	for (const [name, tgz] of Object.entries(tarballs))
-		j.dependencies[name] = `file:${tgz}`;
-});
-run("npm", ["install", "--no-audit", "--no-fund"], ext);
-
-// 8. Package.
+process.env.TZ_REVISION = head;
 mkdirSync(path.dirname(out), { recursive: true });
-run("npx", ["vsce", "package", "--out", out], ext);
-
-const listing = run("npx", ["vsce", "ls"], ext);
-if (!/^dist\/extension\.js$/m.test(listing))
-	throw new Error("the packaged file list lacks dist/extension.js");
+run(process.execPath, [script, "--version", version, "--out", out], copy);
 const sha256 = createHash("sha256").update(readFileSync(out)).digest("hex");
 const info = {
 	vsix: out,
@@ -211,8 +164,7 @@ const info = {
 	builtAt: new Date().toISOString(),
 	steps: log,
 	deviations: [
-		"@tatzeroko/language-server and typescript-plugin installed from local `pnpm pack` tarballs (file:) instead of the npm registry",
-		"vsce package instead of vsce publish",
+		"changeset version applied in the copy (the release PR does it on main)",
 	],
 };
 writeFileSync(`${out}.json`, `${JSON.stringify(info, null, "\t")}\n`);

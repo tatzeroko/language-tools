@@ -6,6 +6,13 @@ on:
   push:
     branches:
       - develop/next
+  # Changes to what decides which answers are Tatzeroko's, before they merge.
+  pull_request:
+    paths:
+      - packages/language-server/src/**
+      - packages/typescript-plugin/src/**
+      - packages/tatzeroko-vscode/src/**
+      - packages/tatzeroko-vscode/test-fixtures/**
   workflow_dispatch:
 
 permissions:
