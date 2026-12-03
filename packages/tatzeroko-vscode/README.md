@@ -45,13 +45,18 @@ remove answers another extension gives.
 ## TypeScript versions
 
 Works with the TypeScript version bundled with VS Code and with a workspace version (5.9 and 6.0 are tested), through a
-TypeScript server plugin. With the TypeScript 7 native preview, which loads no plugins, Tatzeroko corrects its answers
-for the modules it knows: diagnostics, go to definition, hover and module-name completion.
+TypeScript server plugin.
+
+**TypeScript 7 native preview (experimental).** The preview loads no plugins. Tatzeroko corrects its answers for the
+modules it knows through the preview's middleware API: diagnostics, go to definition, hover and module-name completion.
+TypeScript 7's own type checking still treats those imports as `any`. If a preview changes or drops that API, the
+affected answers fall back to TypeScript's own and nothing else stops working.
 
 ## Commands and settings
 
 - **Tatzeroko: Show Status** lists the projects found, their namespaces and package directories, file counts and any
   problems in `sfdx-project.json`.
+- Declared package dependencies are followed by default, with no setting.
 - `tatzeroko.experimental.crossProjectApex` (off by default): also go to definition from Apex into classes of other
   projects that the package does not declare as a dependency. Reload the window after changing it.
 
@@ -61,6 +66,11 @@ Tatzeroko answers only when the files in your workspace decide the answer, and o
 
 - Standard objects, fields and relationships without metadata files in the project (for example `Contacts` in a
   subquery) are not resolved, nor are `TYPEOF` clauses and dynamic queries in strings.
-- Apex local variables and parameters, and Apex completion, are left to Salesforce's Apex extension. It reads only
-  the first workspace folder's project, so in nested projects there is no Apex completion.
+- Apex local variables and parameters, Apex completion and hover on Apex classes and methods are left to Salesforce's
+  Apex extension. It reads only the first workspace folder's project, so in nested projects there is no Apex completion
+  and no type hover in Apex; go to definition works there.
+- From a nested project, Salesforce's Apex server may also offer a same-named class of the first folder's project.
+  Tatzeroko cannot remove another extension's answers.
+- When two declared dependencies both define a class of the same name, go to definition lists both, and members
+  reached through that class are not resolved.
 - Other editors than VS Code are not supported yet.
