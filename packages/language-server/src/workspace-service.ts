@@ -206,40 +206,6 @@ export class WorkspaceService {
 		return report.references;
 	}
 
-	/** True when both files belong to the same Salesforce project. */
-	/**
-	 * Whether the class in an Apex file is also declared in another project of
-	 * the workspace, where a server that does not know projects may pick the
-	 * wrong one.
-	 */
-	nameDeclaredElsewhere(file: string): boolean {
-		const name = /([^/]+)\.(?:cls|trigger)$/i.exec(file)?.[1];
-		if (name === undefined) return false;
-		const { model, apex } = this.workspace;
-		const own = model.projectOf(file);
-		return apex
-			.declarationsOf(name)
-			.some((declaration) => model.projectOf(declaration.file) !== own);
-	}
-
-	/**
-	 * Salesforce's Apex server reads the first workspace folder's
-	 * `sfdx-project.json` and indexes that project, not nested ones.
-	 */
-	knownToOfficialApex(file: string): boolean {
-		return this.inFirstFolderProject(file);
-	}
-
-	private inFirstFolderProject(file: string): boolean {
-		const { model } = this.workspace;
-		const first = this.options.roots[0];
-		return (
-			first !== undefined &&
-			model.projectOf(file)?.root === normalizePath(first) &&
-			model.unitOf(file) !== undefined
-		);
-	}
-
 	declaresDependency(from: string, target: string): boolean {
 		const { model } = this.workspace;
 		const asker = model.unitOf(normalizePath(from));
@@ -251,6 +217,7 @@ export class WorkspaceService {
 		);
 	}
 
+	/** True when both files belong to the same Salesforce project. */
 	sameProject(a: string, b: string): boolean {
 		const { model } = this.workspace;
 		return model.projectOf(a) === model.projectOf(b);

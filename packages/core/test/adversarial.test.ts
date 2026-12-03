@@ -59,6 +59,7 @@ const files: Record<string, string> = {
 		Outer.Util ou = new Outer.Util();
 		ou.innerOnly();
 		Outer.Color c = Outer.Color.BLUE;
+		String outer = 'x';
 	}
 }`,
 	[`${C}/Q.cls`]: `public class Q {
@@ -124,6 +125,9 @@ function define(file: string, before: string, token: string): string[] {
 describe("Apex where names mislead", () => {
 	it.each([
 		["util.", "inst", ["classes/Util.cls:4"]],
+		// The name a local variable declares, also when a class shares it.
+		["Util ", "util = Util.make", []],
+		["String ", "outer = 'x'", []],
 		["Util.make().", "inst", ["classes/Util.cls:4"]],
 		["Util.", "over(1)", ["classes/Util.cls:5"]],
 		["Util.", "over('x')", ["classes/Util.cls:6"]],

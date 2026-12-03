@@ -35,9 +35,10 @@ Tatzeroko runs next to the Salesforce Extension Pack.
 - **Templates:** Tatzeroko always completes, describes and navigates component tags and `@api` attributes. Where
   Salesforce's LWC server answers too, VS Code shows both: a tag or attribute can appear twice in completion, and a
   hover can have two sections. Template expressions (`{property}`) and standard components are Salesforce's.
-- **Apex:** within the first workspace folder's project, Tatzeroko leaves definitions to Salesforce's Apex server,
-  unless the same class name is also declared in another project. In nested projects, inside SOQL, and without that
-  extension, Tatzeroko answers itself.
+- **Apex:** Tatzeroko answers go to definition and references in every project, as Salesforce's Apex server leaves
+  some references unanswered and reads only the first workspace folder's project. Where both lead to the same place,
+  VS Code shows it once. Where they differ, both are listed: for `new Name(…)` Salesforce's server leads to the
+  constructor and Tatzeroko to the class.
 
 Salesforce's Apex server looks up class names from every file in the first workspace folder's project. From a nested
 project it can therefore also lead to a same-named class of that project, next to Tatzeroko's answer. Tatzeroko cannot

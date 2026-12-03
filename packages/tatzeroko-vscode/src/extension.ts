@@ -102,11 +102,6 @@ export async function activate(context: vscode.ExtensionContext) {
 			crossProjectApex: vscode.workspace
 				.getConfiguration("tatzeroko")
 				.get<boolean>("experimental.crossProjectApex", false),
-			// Within Apex, Salesforce's server answers where it is installed.
-			officialApex:
-				vscode.extensions.getExtension(
-					"salesforce.salesforcedx-vscode-apex",
-				) !== undefined,
 			scriptNavigation: usesNativeTypeScript() && !native,
 			nativeTypeScript: native ? nativeTypeScriptPath() : undefined,
 		},

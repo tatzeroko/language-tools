@@ -1,5 +1,5 @@
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { normalizePath, type Span, soqlAt } from "@tatzeroko/core";
+import { normalizePath, type Span } from "@tatzeroko/core";
 import {
 	CompletionItemKind,
 	createConnection,
@@ -95,7 +95,6 @@ export const startServer = () => {
 		node: process.version,
 		options: {
 			crossProjectApex: options.crossProjectApex === true,
-			officialApex: options.officialApex === true,
 			scriptNavigation: options.scriptNavigation === true,
 			nativeTypeScript: options.nativeTypeScript !== undefined,
 		},
@@ -163,11 +162,10 @@ export const startServer = () => {
 		const request = at(textDocument.uri, position);
 		if (!service || !request) return null;
 		const { file, text, offset } = request;
-		const place = { inQuery: soqlAt(text, offset) !== undefined };
 		return locations(
 			service
 				.definitions(file, text, offset)
-				.filter((span) => isOurs(options, service, file, span, place)),
+				.filter((span) => ours(file, span)),
 		);
 	});
 

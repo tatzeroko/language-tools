@@ -48,16 +48,17 @@ VS Code ── LSP ──► language server (core) ── reads ──► works
 
 ## Beside Salesforce's extensions
 
-`language-server/src/routing.ts` decides per request whether Tatzeroko answers.
-Salesforce's Apex and LWC servers read only the first workspace folder's
-`sfdx-project.json`. So:
+`language-server/src/routing.ts` decides per request whether Tatzeroko answers:
+not in component scripts (the TypeScript plugin does), and from Apex into
+another project only along declared package dependencies or when asked to.
 
-- Apex definitions inside a project are left to Salesforce's Apex server for
-  files it reads; Tatzeroko answers in nested projects and wherever the class
-  name is declared in more than one project.
-- In templates Tatzeroko always answers; where Salesforce's LWC server answers
-  too, VS Code shows both (it merges definitions that lead to the same place).
-- Without those extensions installed, Tatzeroko answers everywhere it can.
+It does not ask whether Salesforce's Apex or LWC extension is installed.
+Their servers read only the first workspace folder's `sfdx-project.json`, and
+even there leave answers out (measured on apex-recipes: no definition at 234 of
+some 3,000 Apex references Tatzeroko resolves). Both extensions answer, and
+VS Code merges the results: definitions and references that lead to the same
+file and range are shown once, which they do for Apex, as both servers point at
+the declared name. Completions and hovers in templates are shown from both.
 
 Salesforce's servers keep their own answers: from a nested project, Salesforce's
 Apex server can also lead to a same-named class of the first folder's project.

@@ -2,54 +2,24 @@ import { describe, expect, it } from "vitest";
 import { isOurs, isTemplate, type ProjectLookup } from "../src/routing";
 
 const span = (file: string) => ({ file, offset: 0, length: 1 });
-const projects = (elsewhere: string[] = []): ProjectLookup => ({
+const projects = (): ProjectLookup => ({
 	sameProject: (a, b) => a.split("/")[1] === b.split("/")[1],
-	nameDeclaredElsewhere: (file) => elsewhere.includes(file),
-	// As if only /a were read by Salesforce's Apex server.
-	knownToOfficialApex: (file) => file.startsWith("/a/"),
 	// As if /a's package declared a dependency on /c's.
 	declaresDependency: (from, target) =>
 		from.startsWith("/a/") && target.startsWith("/c/"),
 });
 
 describe("which answers are ours", () => {
-	it("answers within Apex unless Salesforce's Apex extension does", () => {
-		const target = span("/a/Svc.cls");
-		expect(isOurs({}, projects(), "/a/Use.cls", target)).toBe(true);
-		expect(
-			isOurs({ officialApex: true }, projects(), "/a/Use.cls", target),
-		).toBe(false);
-	});
-
-	it("answers in inline SOQL, where Salesforce's Apex server does not", () => {
-		// A field of a standard object leads into Salesforce's own describe class.
-		const target = span("/a/.sfdx/tools/sobjects/standardObjects/Contact.cls");
-		const officialApex = { officialApex: true };
-		expect(isOurs(officialApex, projects(), "/a/Use.cls", target)).toBe(false);
-		expect(
-			isOurs(officialApex, projects(), "/a/Use.cls", target, { inQuery: true }),
-		).toBe(true);
-	});
-
-	it("answers within projects Salesforce's Apex server does not read", () => {
-		// Nested project /b: that server finds none of its classes.
+	it("answers within an Apex project, whether or not Salesforce's Apex extension does", () => {
+		// Salesforce's server leaves some references unanswered; VS Code shows
+		// a definition both give once.
+		expect(isOurs({}, projects(), "/a/Use.cls", span("/a/Svc.cls"))).toBe(true);
 		expect(
 			isOurs(
-				{ officialApex: true },
+				{},
 				projects(),
-				"/b/Use.cls",
-				span("/b/Svc.cls"),
-			),
-		).toBe(true);
-	});
-
-	it("still answers when the class name is also declared in another project", () => {
-		expect(
-			isOurs(
-				{ officialApex: true },
-				projects(["/a/Svc.cls"]),
 				"/a/Use.cls",
-				span("/a/Svc.cls"),
+				span("/a/.sfdx/tools/sobjects/standardObjects/Contact.cls"),
 			),
 		).toBe(true);
 	});
@@ -65,9 +35,6 @@ describe("which answers are ours", () => {
 	it("leads into a package the asker's package declares as a dependency", () => {
 		const target = span("/c/Svc.cls");
 		expect(isOurs({}, projects(), "/a/Use.cls", target)).toBe(true);
-		expect(
-			isOurs({ officialApex: true }, projects(), "/a/Use.cls", target),
-		).toBe(true);
 		// Not the other way round.
 		expect(isOurs({}, projects(), "/c/Use.cls", span("/a/Svc.cls"))).toBe(
 			false,
@@ -102,13 +69,6 @@ describe("which answers are ours", () => {
 	});
 
 	it("answers from markup and metadata", () => {
-		expect(
-			isOurs(
-				{ officialApex: true },
-				projects(),
-				"/a/x.page",
-				span("/a/Svc.cls"),
-			),
-		).toBe(true);
+		expect(isOurs({}, projects(), "/a/x.page", span("/a/Svc.cls"))).toBe(true);
 	});
 });
