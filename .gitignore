@@ -139,3 +139,9 @@ dist
 .DS_Store
 .sfdx
 .vim-force.com
+
+# Salesforce CLI local state (contains org ids)
+.sf
+*.vsix
+
+experiments/**/node_modules

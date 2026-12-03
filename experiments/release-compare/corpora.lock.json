@@ -1,0 +1,44 @@
+{
+	"corpora": [
+		{
+			"name": "NPSP",
+			"repository": "https://github.com/SalesforceFoundation/NPSP",
+			"commit": "f5072b44781e7f31cb396c6919cfa7d0ead0ec6a"
+		},
+		{
+			"name": "NebulaLogger",
+			"repository": "https://github.com/jongpie/NebulaLogger",
+			"commit": "b792ac8d8b4eb31b14a164a24951c3cb4125a616"
+		},
+		{
+			"name": "apex-recipes",
+			"repository": "https://github.com/trailheadapps/apex-recipes",
+			"commit": "2b45b379edd38169e599a496a902e516a61d26c9"
+		},
+		{
+			"name": "fflib-apex-common",
+			"repository": "https://github.com/apex-enterprise-patterns/fflib-apex-common",
+			"commit": "69ad914b24e1bcbcf5e3f2cb0795c9541895a3a9"
+		},
+		{
+			"name": "ebikes-lwc",
+			"repository": "https://github.com/trailheadapps/ebikes-lwc",
+			"commit": "5663859ed4597add81b19769e23264b55334776b"
+		},
+		{
+			"name": "dreamhouse-lwc",
+			"repository": "https://github.com/trailheadapps/dreamhouse-lwc",
+			"commit": "bfa295f512c633835e42fd0365c4d0cc41b33c93"
+		},
+		{
+			"name": "coral-cloud",
+			"repository": "https://github.com/trailheadapps/coral-cloud",
+			"commit": "854216765da8565b6410297443e071f8fec7a769"
+		},
+		{
+			"name": "EDA",
+			"repository": "https://github.com/SalesforceFoundation/EDA",
+			"commit": "b311845eb082fc6b8fafdbcebdbe03cc570df3a6"
+		}
+	]
+}

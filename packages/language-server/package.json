@@ -6,12 +6,12 @@
 	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/tatzeroko/language-tools.git"
+		"url": "https://github.com/tatzeroko/tatzeroko.git"
 	},
 	"bugs": {
-		"url": "https://github.com/tatzeroko/language-tools/issues"
+		"url": "https://github.com/tatzeroko/tatzeroko/issues"
 	},
-	"homepage": "https://github.com/tatzeroko/language-tools#readme",
+	"homepage": "https://github.com/tatzeroko/tatzeroko#readme",
 	"packageManager": "pnpm@10.28.0",
 	"publishConfig": {
 		"access": "public"
@@ -38,17 +38,19 @@
 		"node": ">=18"
 	},
 	"scripts": {
-		"build": "tsc",
-		"prepublishOnly": "pnpm build"
+		"build": "tsc && esbuild src/index.ts --bundle --platform=node --format=cjs --target=node18 --packages=external --alias:@tatzeroko/core=../core/dist/index.js --outfile=dist/index.js --allow-overwrite",
+		"prepublishOnly": "pnpm build",
+		"test": "vitest run"
 	},
 	"dependencies": {
-		"tree-sitter": "^0.22.4",
-		"tree-sitter-sfapex": "^2.4.1",
 		"vscode-languageserver": "^9.0.1",
 		"vscode-languageserver-textdocument": "^1.0.12"
 	},
 	"devDependencies": {
+		"@tatzeroko/core": "workspace:*",
 		"@types/node": "^25.0.3",
-		"typescript": "^5.9.3"
+		"esbuild": "^0.27.1",
+		"typescript": "^5.9.3",
+		"typescript-native": "npm:typescript@7.0.2"
 	}
 }

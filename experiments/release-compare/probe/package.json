@@ -1,0 +1,11 @@
+{
+	"name": "tz-release-compare-probe",
+	"displayName": "Release compare probe (harness only)",
+	"version": "0.0.0",
+	"private": true,
+	"publisher": "tatzeroko-experiments",
+	"engines": {
+		"vscode": "^1.100.0"
+	},
+	"activationEvents": []
+}

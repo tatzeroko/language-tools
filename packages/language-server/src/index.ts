@@ -1,98 +1,294 @@
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { normalizePath, type Span } from "@tatzeroko/core";
 import {
+	CompletionItemKind,
 	createConnection,
-	type DidChangeWatchedFilesParams,
+	DidChangeWatchedFilesNotification,
 	type InitializeParams,
 	type InitializeResult,
+	type Location,
+	type Position,
 	ProposedFeatures,
+	type TextDocumentPositionParams,
 	TextDocumentSyncKind,
 	TextDocuments,
+	WatchKind,
 } from "vscode-languageserver/node";
-
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { type ApexTypesPayload, ApexVirtualTypeService } from "./apex";
+import { NativeOverlay } from "./native-overlay";
+import { isOurs, isTemplate, type RoutingOptions } from "./routing";
+import { WorkspaceService } from "./workspace-service";
+
+type Options = RoutingOptions & {
+	workspaceRoot?: string;
+	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */
+	nativeTypeScript?: string;
+};
+
+const WATCHED = [
+	"**/*.{cls,trigger}",
+	"**/sfdx-project.json",
+	"**/lwc/*/*.{js,ts,html}",
+	"**/lwc/*/__tests__/**/*.{js,ts}",
+	"**/aura/*/*.{cmp,app,js}",
+	"**/*.{page,component,layout,flow,flexipage,permissionset,profile,quickAction}",
+	"**/*-meta.xml",
+	"**/.sfdx/tools/sobjects/*/*.cls",
+];
 
 /** Starts the Tatzeroko language server. */
 export const startServer = () => {
 	const connection = createConnection(ProposedFeatures.all);
-	const documents: TextDocuments<TextDocument> = new TextDocuments(
-		TextDocument,
-	);
+	const documents = new TextDocuments(TextDocument);
+	let service: WorkspaceService | undefined;
+	let overlay: NativeOverlay | undefined;
+	let options: Options = {};
+	let canWatch = false;
 
-	let seq = 0;
-	const tsserverRequestHandlers = new Map<number, (res: unknown) => void>();
-
-	const dispatchToTsserver = (message: string, payload: ApexTypesPayload) => {
-		const id = ++seq;
-		connection.sendNotification("tsserver/request", [id, message, [payload]]);
-		return Promise.resolve(null);
-	};
-
-	let apexService: ApexVirtualTypeService | undefined;
-
-	connection.onInitialize((params: InitializeParams): InitializeResult => {
-		const workspaceRoot = resolveWorkspaceRoot(params);
-
-		apexService = new ApexVirtualTypeService(
-			connection,
-			workspaceRoot,
-			(payload) => dispatchToTsserver("_tatzeroko/updateApexTypes", payload),
-		);
-		void apexService.initialize().catch(() => {});
-
+	connection.onInitialize((params): InitializeResult => {
+		options = (params.initializationOptions ?? {}) as Options;
+		canWatch =
+			params.capabilities.workspace?.didChangeWatchedFiles
+				?.dynamicRegistration === true;
+		service = new WorkspaceService({
+			roots: workspaceRoots(params, options),
+			onTypings: (projects) => {
+				overlay?.setTypings(projects);
+				void connection.sendNotification("tatzeroko/typings", { projects });
+			},
+			log: (message) => connection.console.error(message),
+			onState: (state) =>
+				void connection.sendNotification("tatzeroko/state", state),
+		});
+		if (options.nativeTypeScript)
+			overlay = new NativeOverlay({
+				typescript: options.nativeTypeScript,
+				openText: (file) => service?.openText(normalizePath(file)),
+				log: (message) => connection.console.warn(message),
+			});
 		return {
 			capabilities: {
 				textDocumentSync: TextDocumentSyncKind.Incremental,
+				definitionProvider: true,
+				// Tags and attributes in templates, as completion is.
+				hoverProvider: true,
+				completionProvider: { triggerCharacters: ["<", "-", " "] },
+				referencesProvider: true,
 			},
 		};
 	});
 
-	connection.onShutdown(() => {
-		apexService?.dispose();
-		apexService = undefined;
+	connection.onInitialized(() => {
+		if (canWatch)
+			void connection.client.register(DidChangeWatchedFilesNotification.type, {
+				watchers: [
+					...WATCHED.map((globPattern) => ({ globPattern })),
+					// Deleted folders, which match none of the patterns above.
+					{ globPattern: "**/*", kind: WatchKind.Delete },
+				],
+			});
+		void service?.initialize();
 	});
 
-	connection.onNotification(
-		"tsserver/response",
-		([id, res]: [number, unknown]) => {
-			tsserverRequestHandlers.get(id)?.(res);
-			tsserverRequestHandlers.delete(id);
+	connection.onRequest("tatzeroko/status", () => ({
+		...service?.status(),
+		node: process.version,
+		options: {
+			crossProjectApex: options.crossProjectApex === true,
+			scriptNavigation: options.scriptNavigation === true,
+			nativeTypeScript: options.nativeTypeScript !== undefined,
+		},
+	}));
+
+	connection.onShutdown(() => {
+		overlay?.dispose();
+		service?.dispose();
+		service = undefined;
+	});
+
+	connection.onDidChangeWatchedFiles(({ changes }) =>
+		service?.filesChanged(changes.flatMap(({ uri }) => toPath(uri) ?? [])),
+	);
+
+	documents.onDidChangeContent(({ document }) => {
+		const file = toPath(document.uri);
+		if (!file) return;
+		service?.documentChanged(file, document.getText());
+		overlay?.documentChanged(file);
+	});
+
+	documents.onDidClose(({ document }) => {
+		const file = toPath(document.uri);
+		if (!file) return;
+		service?.documentClosed(file);
+		overlay?.documentChanged(file);
+	});
+
+	const at = (uri: string, position: Position) => {
+		const document = documents.get(uri);
+		const file = toPath(uri);
+		return document && file
+			? { file, text: document.getText(), offset: document.offsetAt(position) }
+			: undefined;
+	};
+
+	const locations = async (spans: ReadonlyArray<Span>) => {
+		const out: Location[] = [];
+		const sources = new Map<string, TextDocument>();
+		for (const span of spans) {
+			const uri = pathToFileURL(span.file).href;
+			let source = sources.get(uri);
+			if (!source) {
+				const text = await service?.readText(span.file);
+				if (text === undefined) continue;
+				source = TextDocument.create(uri, "", 0, text);
+				sources.set(uri, source);
+			}
+			out.push({
+				uri,
+				range: {
+					start: source.positionAt(span.offset),
+					end: source.positionAt(span.offset + span.length),
+				},
+			});
+		}
+		return out;
+	};
+
+	const ours = (from: string, span: Span) =>
+		isOurs(options, service, from, span);
+
+	connection.onDefinition(async ({ textDocument, position }) => {
+		const request = at(textDocument.uri, position);
+		if (!service || !request) return null;
+		const { file, text, offset } = request;
+		return locations(
+			service
+				.definitions(file, text, offset)
+				.filter((span) => ours(file, span)),
+		);
+	});
+
+	connection.onCompletion(({ textDocument, position }) => {
+		const request = at(textDocument.uri, position);
+		if (!service || !request) return null;
+		const { file, text, offset } = request;
+		if (!isTemplate(file)) return null;
+		const result = service.templateCompletion(file, text, offset);
+		const document = documents.get(textDocument.uri);
+		if (!result || result.items.length === 0 || !document) return null;
+		const range = {
+			start: document.positionAt(result.replace.offset),
+			end: document.positionAt(result.replace.offset + result.replace.length),
+		};
+		return result.items.map((item) => ({
+			label: item.label,
+			kind:
+				item.kind === "tag"
+					? CompletionItemKind.Class
+					: CompletionItemKind.Property,
+			detail: item.kind === "tag" ? "Lightning web component" : "@api property",
+			textEdit: { range, newText: item.label },
+		}));
+	});
+
+	connection.onHover(async ({ textDocument, position }) => {
+		const request = at(textDocument.uri, position);
+		if (!service || !request) return null;
+		const { file, text, offset } = request;
+		// Labels and query names, which Apex's own hover does not describe.
+		if (/\.(cls|trigger)$/i.test(file)) {
+			const value = service.apexHover(file, text, offset);
+			return value ? { contents: { kind: "markdown", value } } : null;
+		}
+		if (!isTemplate(file)) return null;
+		const value = await service.templateHover(file, text, offset);
+		return value ? { contents: { kind: "markdown", value } } : null;
+	});
+
+	// For clients that replace TypeScript 7's own answers in scripts.
+	connection.onRequest(
+		"tatzeroko/script",
+		async ({ textDocument, position }: TextDocumentPositionParams) => {
+			const request = at(textDocument.uri, position);
+			if (!service || !request) return null;
+			const { file, text, offset } = request;
+			const described = service.signature(file, text, offset);
+			const signature = described?.signature ?? null;
+			const documentation = described?.documentation ?? null;
+			const definitions = await locations(
+				service.definitions(file, text, offset),
+			);
+			if (signature || definitions.length > 0)
+				return { definitions, signature, documentation, hover: null };
+			const hover = await overlay?.hover(file, offset);
+			const target = hover?.definition;
+			const start = target && { line: target.line, character: target.column };
+			return {
+				definitions: target
+					? [
+							{
+								uri: pathToFileURL(target.file).href,
+								range: {
+									start,
+									end: {
+										line: target.line,
+										character: target.column + target.length,
+									},
+								},
+							},
+						]
+					: [],
+				signature: null,
+				hover: hover ? `${hover.name}: ${hover.type}` : null,
+			};
 		},
 	);
 
-	connection.onDidChangeWatchedFiles((params: DidChangeWatchedFilesParams) => {
-		void apexService?.handleWatchedFiles(params);
-	});
+	/** What TypeScript 7 would report with our declarations, or null. */
+	connection.onRequest(
+		"tatzeroko/diagnostics",
+		async ({ uri }: { uri: string }) => {
+			const document = documents.get(uri);
+			const file = toPath(uri);
+			if (!overlay || !document || !file) return null;
+			const { version } = document;
+			const found = await overlay.diagnostics(file);
+			// The text moved on meanwhile, so the positions are not its own.
+			if (!found || documents.get(uri)?.version !== version) return null;
+			return found.map(({ start, end, ...rest }) => ({
+				...rest,
+				range: {
+					start: document.positionAt(start),
+					end: document.positionAt(end),
+				},
+			}));
+		},
+	);
 
-	documents.onDidChangeContent((event) => {
-		apexService?.handleDocumentChanged(
-			event.document.uri,
-			event.document.getText(),
-		);
-	});
-
-	documents.onDidSave((event) => {
-		apexService?.handleDocumentSaved(
-			event.document.uri,
-			event.document.getText(),
-		);
+	connection.onReferences(async ({ textDocument, position }) => {
+		const request = at(textDocument.uri, position);
+		if (!service || !request) return null;
+		const { file, text, offset } = request;
+		const spans = await service.references(file, text, offset);
+		return locations(spans.filter((span) => ours(file, span)));
 	});
 
 	documents.listen(connection);
 	connection.listen();
 };
 
-function resolveWorkspaceRoot(params?: Partial<InitializeParams>) {
-	const initializationOptions = params?.initializationOptions as
-		| { workspaceRoot?: string }
-		| undefined;
-	if (typeof initializationOptions?.workspaceRoot === "string") {
-		return initializationOptions.workspaceRoot;
+function toPath(uri: string): string | undefined {
+	try {
+		return uri.startsWith("file:") ? fileURLToPath(uri) : undefined;
+	} catch {
+		return undefined;
 	}
-	if (params?.workspaceFolders?.length) {
-		return params.workspaceFolders[0].uri.replace(/^file:\/\//, "");
-	}
-	if (params?.rootUri) {
-		return params.rootUri.replace(/^file:\/\//, "");
-	}
-	return params?.rootPath ?? process.cwd();
+}
+
+function workspaceRoots(params: InitializeParams, options: Options): string[] {
+	if (typeof options.workspaceRoot === "string") return [options.workspaceRoot];
+	const uris = params.workspaceFolders?.map(({ uri }) => uri) ?? [];
+	if (uris.length === 0 && params.rootUri) uris.push(params.rootUri);
+	return uris.flatMap((uri) => toPath(uri) ?? []);
 }

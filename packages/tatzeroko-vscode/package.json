@@ -9,12 +9,12 @@
 	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/tatzeroko/language-tools.git"
+		"url": "https://github.com/tatzeroko/tatzeroko.git"
 	},
 	"bugs": {
-		"url": "https://github.com/tatzeroko/language-tools/issues"
+		"url": "https://github.com/tatzeroko/tatzeroko/issues"
 	},
-	"homepage": "https://github.com/tatzeroko/language-tools#readme",
+	"homepage": "https://github.com/tatzeroko/tatzeroko#readme",
 	"packageManager": "pnpm@10.28.0",
 	"main": "./dist/extension.js",
 	"engines": {
@@ -27,6 +27,24 @@
 		"typescriptServerPlugins": [
 			{
 				"name": "@tatzeroko/typescript-plugin"
+			}
+		],
+		"configuration": {
+			"title": "Tatzeroko",
+			"properties": {
+				"tatzeroko.experimental.crossProjectApex": {
+					"type": "boolean",
+					"default": false,
+					"scope": "window",
+					"markdownDescription": "Experimental. Go to definition from Apex to classes in other Salesforce projects of the workspace that its package does not declare as a dependency. Packages listed under `dependencies` in `sfdx-project.json` are followed without this. Reload the window after changing this."
+				}
+			}
+		},
+		"commands": [
+			{
+				"command": "tatzeroko.showStatus",
+				"title": "Show Status",
+				"category": "Tatzeroko"
 			}
 		]
 	},
@@ -41,7 +59,12 @@
 		"package": "pnpm run check-types && pnpm run lint && node esbuild.mjs --production",
 		"check-types": "tsc --noEmit",
 		"lint": "biome check ./src",
-		"test": "pnpm run test:compile && vscode-test"
+		"test": "pnpm run test:compile && node scripts/vscode-test.mjs default",
+		"test:native": "pnpm run test:compile && node scripts/vscode-test.mjs native",
+		"test:coexistence": "pnpm run test:compile && node scripts/vscode-test.mjs coexistence",
+		"test:isolation": "node --test scripts/isolation.test.mjs",
+		"test:lwc-completion": "pnpm run test:compile && node scripts/vscode-test.mjs lwc-completion",
+		"test:apex-cross": "pnpm run test:compile && node scripts/vscode-test.mjs apex-cross"
 	},
 	"dependencies": {
 		"@tatzeroko/language-server": "workspace:*",
@@ -53,10 +76,10 @@
 		"@types/mocha": "^10.0.10",
 		"@types/node": "^25.0.3",
 		"@types/vscode": "^1.100.0",
-		"@vscode/test-cli": "^0.0.12",
-		"@vscode/test-electron": "^2.5.2",
+		"@vscode/test-electron": "^3.1.0",
 		"@vscode/vsce": "^3.7.1",
 		"esbuild": "^0.27.1",
+		"mocha": "^11.8.0",
 		"npm-run-all": "^4.1.5",
 		"typescript": "^5.9.3"
 	}

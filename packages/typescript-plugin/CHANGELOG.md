@@ -18,4 +18,4 @@
 
 - 8a17c77: Fix incorrect project identification in TypeScript workspaces, ensuring reliable module resolution for nested jsconfig.json and tsconfig.json projects.
 
-See [releases](https://github.com/tatzeroko/language-tools/releases).
+See [releases](https://github.com/tatzeroko/tatzeroko/releases).

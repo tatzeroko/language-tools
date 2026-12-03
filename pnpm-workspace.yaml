@@ -3,5 +3,3 @@ packages:
 
 onlyBuiltDependencies:
   - esbuild
-  - tree-sitter
-  - tree-sitter-sfapex

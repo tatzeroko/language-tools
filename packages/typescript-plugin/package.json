@@ -6,12 +6,12 @@
 	"license": "Apache-2.0",
 	"repository": {
 		"type": "git",
-		"url": "https://github.com/tatzeroko/language-tools.git"
+		"url": "https://github.com/tatzeroko/tatzeroko.git"
 	},
 	"bugs": {
-		"url": "https://github.com/tatzeroko/language-tools/issues"
+		"url": "https://github.com/tatzeroko/tatzeroko/issues"
 	},
-	"homepage": "https://github.com/tatzeroko/language-tools#readme",
+	"homepage": "https://github.com/tatzeroko/tatzeroko#readme",
 	"packageManager": "pnpm@10.28.0",
 	"publishConfig": {
 		"access": "public"
@@ -30,9 +30,11 @@
 	},
 	"scripts": {
 		"build": "tsc",
-		"prepublishOnly": "pnpm build"
+		"prepublishOnly": "pnpm build",
+		"test": "vitest run"
 	},
 	"devDependencies": {
+		"@tatzeroko/core": "workspace:*",
 		"@types/node": "^25.0.3",
 		"typescript": "^5.9.3"
 	}

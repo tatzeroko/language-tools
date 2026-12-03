@@ -1,0 +1,7 @@
+{
+	"packageDirectories": [
+		{ "path": "src", "default": true, "package": "Nested" }
+	],
+	"namespace": "ns",
+	"sourceApiVersion": "66.0"
+}
