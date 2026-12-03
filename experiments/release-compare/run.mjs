@@ -234,8 +234,10 @@ async function session({
 		env: envName,
 		load: { before, after },
 		noisy:
+			r.userActivity ||
 			before.busyFraction > args.maxForeign ||
 			after.busyFraction > args.maxForeign,
+		userActivity: r.userActivity,
 		exit: r.exit,
 		timedOut: r.timedOut,
 		keychainPrompt: r.keychainPrompt,

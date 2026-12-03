@@ -288,6 +288,10 @@ export async function runSession({
 	});
 	let timedOut = false;
 	let keychainPrompt = false;
+	// Someone unlocking the screen also brings up SecurityAgent: that marks the
+	// session as disturbed, but is no reason to stop.
+	let userActivity = false;
+	let agentSince = 0;
 	const promptBefore = keychainPromptShown();
 	const exit = await new Promise((resolve) => {
 		const timer = setTimeout(() => {
@@ -295,7 +299,17 @@ export async function runSession({
 			killTree(child.pid);
 		}, timeoutMs);
 		const guard = setInterval(() => {
-			if (!promptBefore && keychainPromptShown()) {
+			if (promptBefore || !keychainPromptShown()) {
+				agentSince = 0;
+				return;
+			}
+			if (screenUnlocking()) {
+				userActivity = true;
+				return;
+			}
+			agentSince ||= Date.now();
+			// A Keychain prompt waits for an answer; an unlock is logged within seconds.
+			if (Date.now() - agentSince >= 10000) {
 				keychainPrompt = true;
 				killTree(child.pid);
 			}
@@ -317,6 +331,7 @@ export async function runSession({
 		exit,
 		timedOut,
 		keychainPrompt,
+		userActivity,
 		wallMs: Date.now() - started,
 		result,
 		logs: scanLogs(path.join(userData, "logs"), sanitize),
@@ -330,6 +345,36 @@ function keychainPromptShown() {
 	try {
 		execFileSync("pgrep", ["-x", "SecurityAgent"], { stdio: "ignore" });
 		return true;
+	} catch {
+		return false;
+	}
+}
+
+/**
+ * The screen is locked, or authd let loginwindow unlock it in the last two
+ * minutes: SecurityAgent is then the login dialog, not a Keychain prompt.
+ */
+function screenUnlocking() {
+	try {
+		const users = execFileSync("ioreg", ["-n", "Root", "-d1", "-a"], {
+			encoding: "utf8",
+		});
+		if (/<key>CGSSessionScreenIsLocked<\/key>\s*<true\/>/.test(users))
+			return true;
+		const log = execFileSync(
+			"/usr/bin/log",
+			[
+				"show",
+				"--last",
+				"2m",
+				"--style",
+				"compact",
+				"--predicate",
+				'process == "authd" AND eventMessage CONTAINS "authorizing right \'system.login."',
+			],
+			{ encoding: "utf8", timeout: 30000 },
+		);
+		return /loginwindow/.test(log);
 	} catch {
 		return false;
 	}

@@ -1,5 +1,6 @@
 // What the TypeScript plugin's declarations cost tsserver, by part.
 // node experiments/tsserver-memory/run.mjs <workspace> [--files 40] [--rounds 3] [--variants a,b]
+//      [--typescript <folder holding tsserver.js>]
 //
 // Starts a real tsserver (the repository's TypeScript) for each variant, opens
 // the same LWC scripts, asks for quick info at every import binding (which
@@ -8,7 +9,7 @@
 //   none      no plugin
 //   empty     plugin without declarations
 //   full      every declaration core generates
-//   -apex / -named / -schema   full without that part
+//   -apex / -named / -schema / -lwc   full without that part
 // Unless --no-editor, every opened script is also checked and completed at its
 // end, with auto-imports, as VS Code does.
 import { spawn } from "node:child_process";
@@ -20,15 +21,17 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const repo = path.resolve(import.meta.dirname, "../..");
 const core = require(path.join(repo, "packages/core/dist/index.js"));
-const tsserver = require.resolve("typescript/lib/tsserver.js", {
-	paths: [path.join(repo, "packages/typescript-plugin")],
-});
-
 const args = process.argv.slice(2);
 const option = (name, fallback) => {
 	const i = args.indexOf(`--${name}`);
 	return i < 0 ? fallback : args[i + 1];
 };
+// --typescript <lib folder>, e.g. the one VS Code bundles; else the repository's.
+const tsserver = option("typescript")
+	? path.join(path.resolve(option("typescript")), "tsserver.js")
+	: require.resolve("typescript/lib/tsserver.js", {
+			paths: [path.join(repo, "packages/typescript-plugin")],
+		});
 const root = path.resolve(args[0]);
 const fileCount = Number(option("files", 40));
 const rounds = Number(option("rounds", 3));
@@ -92,6 +95,8 @@ const declarations = {
 	full: typings,
 	"-apex": without("@salesforce/apex/"),
 	"-schema": without("@salesforce/schema/"),
+	// Imports of other components left unresolved, as without the plugin.
+	"-lwc": without("c/"),
 	// Diagnostic variants of the shared file (positions no longer map).
 	nodoc: rewriteNamed((text) => text.replace(/\/\*\*[\s\S]*?\*\/\n?/g, "")),
 	trim: rewriteNamed((text) =>
