@@ -199,6 +199,11 @@ export const startServer = () => {
 		const request = at(textDocument.uri, position);
 		if (!service || !request) return null;
 		const { file, text, offset } = request;
+		// Labels and query names, which Apex's own hover does not describe.
+		if (/\.(cls|trigger)$/i.test(file)) {
+			const value = service.apexHover(file, text, offset);
+			return value ? { contents: { kind: "markdown", value } } : null;
+		}
 		if (!completesInTemplate(options, service, file)) return null;
 		const value = await service.templateHover(file, text, offset);
 		return value ? { contents: { kind: "markdown", value } } : null;

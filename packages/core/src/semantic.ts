@@ -20,9 +20,10 @@ import { type IndexedNamed, NamedIndex } from "./metadata/named-index";
 import {
 	isDescribeFile,
 	isSObjectFile,
+	type SObjectField,
 	SObjectIndex,
 } from "./metadata/sobject-index";
-import { APEX_MODULE, importableMethods } from "./typings/generate";
+import { APEX_MODULE, fieldKind, importableMethods } from "./typings/generate";
 import { type SalesforceProject, WorkspaceModel } from "./workspace/model";
 import { normalizePath } from "./workspace/paths";
 import { isApexFile, isLwcFile } from "./workspace/scan";
@@ -833,6 +834,15 @@ export class SemanticWorkspace {
 			);
 			return child ? [fieldSymbol(child.field)] : [];
 		}
+		const found = this.soqlField(place, file);
+		return found ? [fieldSymbol(found.field)] : [];
+	}
+
+	/** The field a name in a query's field list is, and the object it is on. */
+	private soqlField(
+		place: Extract<SoqlPlace, { kind: "field" }>,
+		file: string,
+	): { readonly object: string; readonly field: SObjectField } | undefined {
 		let current = place.object;
 		if (place.parent !== undefined) {
 			const child = this.sobjects.childRelationship(
@@ -840,16 +850,59 @@ export class SemanticWorkspace {
 				place.object,
 				file,
 			);
-			if (!child) return [];
+			if (!child) return undefined;
 			current = child.object;
 		}
 		for (const [i, name] of place.path.entries()) {
 			const field = this.sobjects.field(current, name, file);
-			if (!field) return [];
-			if (i === place.segment) return [fieldSymbol(field)];
+			if (!field) return undefined;
+			if (i === place.segment) return { object: current, field };
 			current = field.referenceTo ?? "";
 		}
-		return [];
+		return undefined;
+	}
+
+	/**
+	 * Markdown for a label or a name in inline SOQL in Apex: a label's text,
+	 * a field's type, what a child relationship holds. Undefined for anything
+	 * else, which Apex's own tools describe.
+	 */
+	apexHover(path: string, text: string, offset: number): string | undefined {
+		const file = normalizePath(path);
+		if (!isApexFile(file)) return undefined;
+		const place = soqlAt(text, offset);
+		if (place) {
+			if (place.kind === "other") return undefined;
+			if (place.kind === "object") {
+				const view = this.sobjects.object(place.object, file);
+				return view?.file ? `\`${view.name}\`: object` : undefined;
+			}
+			if (place.kind === "relationship") {
+				const child = this.sobjects.childRelationship(
+					place.parent,
+					place.relationship,
+					file,
+				);
+				return child
+					? `\`${place.relationship}\`: \`${child.object}\` records whose \`${child.field.name}\` is this \`${place.parent}\``
+					: undefined;
+			}
+			const found = this.soqlField(place, file);
+			return found
+				? `\`${found.object}.${found.field.name}\`: ${fieldKind(found.field)}`
+				: undefined;
+		}
+		const symbols = this.symbolsAt(file, text, offset);
+		const [symbol] = symbols;
+		if (
+			symbols.length !== 1 ||
+			symbol.kind !== "named" ||
+			symbol.definition.kind !== "label"
+		)
+			return undefined;
+		const code = `\`\`\`apex\nString Label.${symbol.definition.name}\n\`\`\``;
+		const { value } = symbol.definition;
+		return value === undefined ? code : `${code}\n${value}`;
 	}
 
 	private fieldSymbolsIn(file: string, offset: number): Symbol_[] {

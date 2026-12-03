@@ -16,6 +16,7 @@ hover shows a label's text and a field's type.
 - From templates: component tags and `@api` attributes to the component's script.
 - From Apex: labels (`Label.Name`) to their definition, and fields and objects in inline SOQL (`[SELECT … FROM …]`),
   including relationship paths, semi-joins and child-relationship subqueries.
+  Hover there shows a label's text and a field's type.
 - From Aura and Visualforce: `$Label` expressions, and `controller` and `extensions` attributes to their Apex classes.
 - From flows: Apex actions to their classes.
 - From custom metadata records: fields to their definitions.
