@@ -1,4 +1,5 @@
 import type * as ts from "typescript/lib/tsserverlibrary";
+import { notifyEditor } from "./notify";
 import {
 	isVirtualMethod,
 	type ProjectTypings,
@@ -79,19 +80,6 @@ function init({ typescript }: { typescript: typeof ts }) {
 	}
 
 	return { create, onConfigurationChanged: apply };
-}
-
-/**
- * Sends `projectsUpdatedInBackground` for the open files, as tsserver does
- * after changes it notices itself. The method is internal to tsserver (present
- * from TypeScript 2.x to 6.x), hence the check.
- */
-function notifyEditor(service: ts.server.ProjectService | undefined) {
-	const internal = service as
-		| { sendProjectsUpdatedInBackgroundEvent?: () => void }
-		| undefined;
-	if (typeof internal?.sendProjectsUpdatedInBackgroundEvent === "function")
-		internal.sendProjectsUpdatedInBackgroundEvent();
 }
 
 /**
