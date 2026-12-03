@@ -121,24 +121,34 @@ suite("with the official Salesforce extensions", () => {
 		const caller = await open("classes/ContactCaller.cls");
 		const call = caller.positionAt(caller.getText().indexOf("search(") + 1);
 		const started = Date.now();
-		const answers = await poll(
-			async () =>
-				(await vscode.commands.executeCommand<Answer[]>(
-					"vscode.executeDefinitionProvider",
-					caller.uri,
-					call,
-				)) ?? [],
-			// Tatzeroko answers at once; a second answer is Salesforce's server.
-			(list) => list.length > 1,
-			180000,
+		// Tatzeroko gives no hover on an Apex class, so a hover is Salesforce's
+		// server answering, and from then on its definitions too.
+		const hover = hoverText(
+			await poll(
+				async () =>
+					(await vscode.commands.executeCommand<vscode.Hover[]>(
+						"vscode.executeHoverProvider",
+						caller.uri,
+						caller.positionAt(caller.getText().indexOf("ContactController")),
+					)) ?? [],
+				(list) => hoverText(list).trim() !== "",
+				180000,
+			),
 		);
 		console.log(
-			`apex definition: ${names(answers)} after ${Date.now() - started}ms`,
+			`apex server ready after ${Date.now() - started}ms: ${hover.replace(/\s+/g, " ").slice(0, 80)}`,
 		);
-		if (answers.length < 2) {
+		if (hover.trim() === "") {
 			console.log("SKIPPED: the Salesforce Apex server never answered");
 			this.skip();
 		}
+		const answers =
+			(await vscode.commands.executeCommand<Answer[]>(
+				"vscode.executeDefinitionProvider",
+				caller.uri,
+				call,
+			)) ?? [];
+		console.log(`apex definition: ${names(answers)}`);
 		// Both lead to the same place, which VS Code shows once.
 		assert.deepStrictEqual(shown(answers), ["ContactController.cls:8"]);
 
