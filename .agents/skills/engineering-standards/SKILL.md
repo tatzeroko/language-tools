@@ -42,13 +42,14 @@ approved patterns. Read one when its pattern is the one you are about to write.
   `new`.
 - Keep entry points small. Startup and composition stay visible in one place.
 - `create*` builds something new. `decorate*` registers or extends capabilities
-  on something that already exists. Do not force either name onto other code.
+  on something that already exists, as a function or as a method of a cohesive
+  service. Do not force either name onto other code.
 - Stateful services are factories that keep instance-specific state private
   behind a small public API. A plain closure suffices when the logic fits in
   the factory; use a typed `{ options, state }` context when several modules'
   functions share the state.
 - No singletons or module-level mutable state, unless a host's lifecycle forces
-  sharing; then document why.
+  sharing; then keep it in one place and document its owner, lifetime and why.
 - Separate stable dependencies (`options`) from mutable runtime state
   (`state`). Give a function the narrowest input it needs, not the whole
   context by reflex.
@@ -61,20 +62,23 @@ approved patterns. Read one when its pattern is the one you are about to write.
 
 **Code**
 
-Apply these rules to code you write or change; do not restyle untouched code.
+Apply these rules to code you write or change; do not restyle untouched code,
+unless the task is a code-quality pass over that package.
 
 - Names state intent: `sourceFile`, `remainingFiles`, `consecutiveFailures`,
-  `shouldReturnNavigationResult`. Booleans read as `is`, `has`, `can`,
-  `should`. Short names only in narrow, conventional scopes.
+  `shouldReturnNavigationResult`. Booleans read as yes/no questions (`is`,
+  `has`, `can`, `should`, and the like). Short names only in narrow,
+  conventional scopes.
 - Always brace conditional and loop bodies. Prefer early returns. Separate
   guards, work and results with blank lines. No nested ternaries.
-- Name operational limits and defaults as constants.
+- Name operational limits and defaults as constants; name other literals,
+  such as patterns, when the name adds intent or removes duplication.
 - Types are explicit at module and API boundaries, inferred locally. No `any`,
   no assertions or non-null assertions without a reason, no suppressed type
   errors.
-- Prefer structured data and existing utilities to regular expressions and
-  string round-trips. Distinguish expected failures from unexpected ones;
-  never swallow the unexpected silently.
+- Prefer structured data and existing utilities to string round-trips; use a
+  regular expression for a bounded textual pattern. Distinguish expected
+  failures from unexpected ones; never swallow the unexpected silently.
 
 **Documentation**
 

@@ -21,15 +21,34 @@ that register behaviour, and starts. Nothing else.
 | Prefix | Meaning | Example |
 |---|---|---|
 | `create*` | Builds and returns a new instance or service | `createWorkspaceService(options)` |
-| `decorate*` | Registers or extends capabilities on an existing object, connection, service or plugin; returns nothing new | `decorateHover(context)` |
+| `decorate*` | Registers or extends capabilities on an existing object, connection, service or plugin; returns nothing new | `decorateHover(context)`, `fileHost.decorateServerHost(host)` |
 
 - Group decorators by concern: one `decorateLanguageHandlers` calls
   `decorateDefinition`, `decorateHover`, and so on. See
   [decorators.ts](../examples/decorators.ts).
 - A decorator registers; the work happens in the handler it registers. Keep
   handlers short by moving conversions into named helpers.
+- A decorator may be a free function or a method of a cohesive service, when
+  it needs state that the service owns.
 - Use neither prefix for ordinary computations (`resolveDocumentPosition`,
   `toLocations`, `findCompilerConfig`).
+
+### Decorating external APIs
+
+Some hosts expect you to replace methods on objects you do not own, such as a
+plugin wrapping a language service. See
+[shared-host-state.ts](../examples/shared-host-state.ts).
+
+- **Keep the receiver.** Capture the original with `bind` (or call it with the
+  object) before replacing it.
+- **Forward arguments unchanged.** Name only the parameters you use and pass
+  the rest through, so arguments added in later versions still arrive.
+- **Keep the contract.** Same result type, same `undefined` and error
+  behaviour; change only what the decoration is for.
+- **Wrap once.** If several callers can reach the same object, as with an
+  object the host shares, record what is already decorated (a `WeakSet`).
+- **Mind other wrappers.** Each decoration wraps the previous one. Document an
+  order only when it changes the result.
 
 ## Stateful services
 
@@ -50,11 +69,12 @@ Both forms are in [stateful-service.ts](../examples/stateful-service.ts).
   factory return it, so internals cannot leak by accident.
 - **Module functions** take the context, or only what they need: `state`, one
   value, or a callback. See
-  [explicit-dependencies.ts](../examples/explicit-dependencies.ts).
+  [explicit-dependencies.ts](../examples/explicit-dependencies.ts). Reusable
+  helpers receive their dependencies as arguments; functions that are part of
+  one factory's implementation may use that closure's private state directly.
 - **No module-level mutable state.** Two instances must never share state by
-  accident, and tests must be able to create fresh ones. The exception is state
-  a host's lifecycle forces to be shared (for example, one plugin module loaded
-  for many projects); keep it, and document why.
+  accident, and tests must be able to create fresh ones. For the exception, see
+  [Host-owned shared state](#host-owned-shared-state).
 - **Late values** (things created after registration) are read from state at
   use, never captured in a closure at registration.
 - **Await boundaries.** State read before an `await` may have changed after it.
@@ -62,6 +82,22 @@ Both forms are in [stateful-service.ts](../examples/stateful-service.ts).
   before awaiting, not after.
 - **Document** who owns the state, which functions may mutate it, and any
   ordering requirement (for example "must run inside the task queue").
+
+### Host-owned shared state
+
+Sometimes the host decides the lifetime, not your code. tsserver, for example,
+loads a plugin module once and calls its factory for every project, and all
+projects share one server host. State that must span those calls belongs to
+the module, because that is the lifetime the host gives you.
+
+- Keep it in the entry module, next to a comment that names the host, what is
+  shared and why.
+- Build it with the ordinary factories, so tests can still create fresh
+  instances; only the entry point holds them at module level.
+- Keep per-call state, such as one project's service, in the per-call closure.
+- Its lifetime is the process's. Do not add disposal the host never calls.
+
+See [shared-host-state.ts](../examples/shared-host-state.ts).
 
 ### A cohesive factory, not a class in disguise
 
