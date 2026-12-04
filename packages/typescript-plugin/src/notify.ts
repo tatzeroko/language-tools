@@ -9,8 +9,10 @@ export function notifyEditor(service: unknown): boolean {
 	const internal = service as
 		| { sendProjectsUpdatedInBackgroundEvent?: unknown }
 		| undefined;
-	if (typeof internal?.sendProjectsUpdatedInBackgroundEvent !== "function")
+	if (typeof internal?.sendProjectsUpdatedInBackgroundEvent !== "function") {
 		return false;
+	}
+
 	try {
 		internal.sendProjectsUpdatedInBackgroundEvent();
 		return true;
