@@ -1,54 +1,89 @@
 import type { Span } from "@tatzeroko/core";
 
-/** What the client says about the answers other extensions give. */
+/**
+ * Controls which navigation results the language server
+ * is allowed to provide.
+ */
 export type RoutingOptions = {
-	/** The client has no TypeScript plugin, so answer in scripts as well. */
-	readonly scriptNavigation?: boolean;
-	/** Answer from Apex in one project with places in another. */
-	readonly crossProjectApex?: boolean;
+    /** Enables navigation from JavaScript and TypeScript files. */
+    readonly scriptNavigation?: boolean;
+
+    /** Enables Apex navigation across undeclared project dependencies. */
+    readonly crossProjectApex?: boolean;
 };
-
-/** What routing needs to know about the workspace. */
-export type ProjectLookup = {
-	sameProject(a: string, b: string): boolean;
-	/**
-	 * Whether the package of `from` declares a dependency on the package of
-	 * `target` in its `sfdx-project.json`, so the org compiles one against the
-	 * other.
-	 */
-	declaresDependency?(from: string, target: string): boolean;
-};
-
-const LWC_TEMPLATE = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.html$/;
-
-const APEX = /\.(cls|trigger)$/i;
 
 /**
- * Whether an answer is ours to give: the TypeScript plugin already answers in
- * scripts, and Apex stays within its project unless asked or declared.
- *
- * Beside Salesforce's Apex and LWC extensions Tatzeroko answers too, as they
- * do not answer everywhere. VS Code merges the answers, and shows a definition
- * that both give with the same place once.
+ * Provides project ownership and dependency information
+ * for navigation routing.
  */
-export function isOurs(
-	options: RoutingOptions,
-	projects: ProjectLookup | undefined,
-	from: string,
-	span: Span,
-): boolean {
-	// TypeScript answers in component scripts, but never with places in
-	// templates. Aura's scripts (`$A.get("$Label.c.x")`) have no such plugin.
-	if (/\.(js|ts)$/.test(from) && !/[\\/]aura[\\/]/.test(from))
-		return options.scriptNavigation === true || span.file.endsWith(".html");
-	if (!APEX.test(from) || !APEX.test(span.file)) return true;
-	if (projects?.sameProject(from, span.file) === false)
-		return (
-			options.crossProjectApex === true ||
-			projects.declaresDependency?.(from, span.file) === true
-		);
-	return true;
-}
+export type ProjectLookup = {
+    /** Determines whether two files belong to the same project. */
+    sameProject(sourceFile: string, targetFile: string): boolean;
 
-/** Templates of Lightning web components, where tags and attributes are ours. */
-export const isTemplate = (file: string) => LWC_TEMPLATE.test(file);
+    /** Determines whether the source package depends on the target package. */
+    declaresDependency?(sourceFile: string, targetFile: string): boolean;
+};
+
+const LWC_TEMPLATE_PATTERN = /[\\/]lwc[\\/][^\\/]+[\\/][^\\/]+\.html$/;
+const APEX_FILE_PATTERN = /\.(cls|trigger)$/i;
+const SCRIPT_FILE_PATTERN = /\.(js|ts)$/;
+const AURA_PATH_PATTERN = /[\\/]aura[\\/]/;
+
+/**
+ * Determines whether the language server should return
+ * a navigation result for the requesting file.
+ */
+export const shouldReturnNavigationResult = (
+    options: RoutingOptions,
+    projects: ProjectLookup | undefined,
+    sourceFile: string,
+    target: Span,
+): boolean => {
+    const targetFile = target.file;
+
+    // Script navigation is normally handled by the TypeScript plugin.
+    if (isScriptFile(sourceFile) && !isAuraFile(sourceFile)) {
+        return options.scriptNavigation === true
+            || targetFile.endsWith(".html");
+    }
+
+    // Project restrictions only apply to Apex-to-Apex navigation.
+    if (!isApexFile(sourceFile) || !isApexFile(targetFile)) {
+        return true;
+    }
+
+    if (projects?.sameProject(sourceFile, targetFile) === false) {
+        return options.crossProjectApex === true
+            || projects.declaresDependency?.(sourceFile, targetFile) === true;
+    }
+
+    return true;
+};
+
+/**
+ * Determines whether a file is an LWC HTML template.
+ */
+export const isLwcTemplate = (file: string): boolean => {
+    return LWC_TEMPLATE_PATTERN.test(file);
+};
+
+/**
+ * Determines whether a file is an Apex class or trigger.
+ */
+const isApexFile = (file: string): boolean => {
+    return APEX_FILE_PATTERN.test(file);
+};
+
+/**
+ * Determines whether a file is a JavaScript or TypeScript file.
+ */
+const isScriptFile = (file: string): boolean => {
+    return SCRIPT_FILE_PATTERN.test(file);
+};
+
+/**
+ * Determines whether a file belongs to an Aura directory.
+ */
+const isAuraFile = (file: string): boolean => {
+    return AURA_PATH_PATTERN.test(file);
+};
