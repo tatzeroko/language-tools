@@ -1,106 +1,118 @@
+import { readFileSync } from "node:fs";
+import type { ProjectTypings } from "@tatzeroko/core";
+import { createConfigOverlay, parseJsonc } from "./config";
+import {
+	createNativeApi,
+	type NativeApi,
+	type NativeProject,
+} from "./native-api";
+import type { OverlayContext, OverlayState } from "./types";
+import { createVirtualFileSystem } from "./virtual-fs";
 
-	private async project(
-		config: string,
-		typings: ProjectTypings,
-	): Promise<NativeProject | undefined> {
-		let session = this.sessions.get(config);
-		const isNew = session === undefined;
-		if (!session) {
-			session = await this.start(config, typings);
-			if (!session) return undefined;
-			this.sessions.set(config, session);
-		}
-		const invalidateAll = isNew || this.stale;
-		if (invalidateAll) {
-			// Other sessions are stale too, and cheap to start again.
-			for (const [other, { api }] of this.sessions)
-				if (other !== config) {
-					this.sessions.delete(other);
-					void api.close().catch(() => undefined);
-				}
-		}
-		const snapshot = await session.api.updateSnapshot({
-			...(isNew ? { openProjects: [config] } : {}),
-			fileChanges: invalidateAll
-				? { invalidateAll: true }
-				: { changed: [...this.changed] },
-		});
-		this.stale = false;
-		this.changed.clear();
-		return snapshot.getProject(config);
-	}
+/**
+ * The compiler's project for a config file, from a snapshot that includes
+ * every change since the last one. Starts a session for the config on first
+ * use.
+ *
+ * Only one session is kept up to date: when declarations change or a new
+ * session starts, the others are closed rather than invalidated, as they are
+ * cheap to start again.
+ */
+export const getProject = async (
+	context: OverlayContext,
+	configFile: string,
+	typings: ProjectTypings,
+): Promise<NativeProject | undefined> => {
+	const { state } = context;
 
-	private async start(
-		config: string,
-		typings: ProjectTypings,
-	): Promise<Session | undefined> {
-		const entry = `${this.options.typescript}/dist/api/async/api.js`;
-		if (!existsSync(entry)) return undefined;
-		const { API } = (await import(pathToFileURL(entry).href)) as {
-			API: new (options: object) => NativeApi & { createSnapshot?: unknown };
-		};
-		let overlay: string | undefined;
-		const hidden = `${typings.root}/.sfdx/typings/lwc/apex`;
-		const api = new API({
-			cwd: typings.root,
-			fs: {
-				readFile: (file: string) =>
-					file === config
-						? overlay
-						: (this.files.get(file) ?? this.options.openText(file)),
-				fileExists: (file: string) =>
-					file.includes(VIRTUAL_FOLDER)
-						? this.files.has(file)
-						: file.startsWith(hidden)
-							? false
-							: undefined,
-				directoryExists: (folder: string) =>
-					`${folder}/`.includes(VIRTUAL_FOLDER)
-						? [...this.files.keys()].some((f) => f.startsWith(`${folder}/`))
-						: undefined,
-				// An ambient declaration beats any path, so the sfdx stubs must go.
-				getAccessibleEntries: (folder: string) =>
-					folder.startsWith(hidden)
-						? { files: [], directories: [] }
-						: undefined,
-				realpath: (file: string) =>
-					file.includes(VIRTUAL_FOLDER) ? file : undefined,
-			},
-		});
-		// Later versions changed this API; their answers are not trusted yet.
-		if (typeof api.updateSnapshot !== "function" || api.createSnapshot) {
-			await api.close();
+	let api = state.sessions.get(configFile);
+	const isNewSession = api === undefined;
+	if (!api) {
+		api = await startSession(context, configFile, typings);
+		if (!api) {
 			return undefined;
 		}
-		const { options } = await api.parseConfigFile(config);
-		const raw = parseJsonc(readFileSync(config, "utf8"));
-		if (!raw) {
-			await api.close();
-			return undefined;
-		}
-		const compilerOptions = (raw.compilerOptions ?? {}) as object;
-		overlay = JSON.stringify({
-			...raw,
-			compilerOptions: {
-				...compilerOptions,
-				paths: {
-					...Object.fromEntries(
-						Object.entries(typings.modules).map(([name, file]) => [
-							name,
-							[file],
-						]),
-					),
-					// The user's own mapping wins, as it does in the editor.
-					...((options.paths ?? {}) as object),
-				},
-			},
-		});
-		return { api, config };
+		state.sessions.set(configFile, api);
 	}
 
-    private closeAll() {
-		for (const { api } of this.sessions.values())
-			void api.close().catch(() => undefined);
-		this.sessions.clear();
-		this.stale = true;
+	const shouldInvalidateAll = isNewSession || state.isStale;
+	if (shouldInvalidateAll) {
+		closeOtherSessions(state, configFile);
 	}
+
+	const snapshot = await api.updateSnapshot({
+		...(isNewSession ? { openProjects: [configFile] } : {}),
+		fileChanges: shouldInvalidateAll
+			? { invalidateAll: true }
+			: { changed: [...state.changedFiles] },
+	});
+	state.isStale = false;
+	state.changedFiles.clear();
+
+	return snapshot.getProject(configFile);
+};
+
+/**
+ * Starts a compiler session whose config maps Tatzeroko's modules to their
+ * virtual declarations. Undefined when TypeScript 7 is unusable or the config
+ * cannot be read.
+ */
+const startSession = async (
+	{ options, state }: OverlayContext,
+	configFile: string,
+	typings: ProjectTypings,
+): Promise<NativeApi | undefined> => {
+	let configOverlay: string | undefined;
+
+	const fileSystem = createVirtualFileSystem({
+		state,
+		projectRoot: typings.root,
+		configFile,
+		getConfigOverlay: () => configOverlay,
+		openText: options.openText,
+	});
+	const api = await createNativeApi(
+		options.typescript,
+		typings.root,
+		fileSystem,
+	);
+	if (!api) {
+		return undefined;
+	}
+
+	// The overlay does not exist yet, so this parses the user's config as it is
+	// on disk, with paths resolved the way TypeScript resolves them.
+	const { options: parsedOptions } = await api.parseConfigFile(configFile);
+
+	const userConfig = parseJsonc(readFileSync(configFile, "utf8"));
+	if (!userConfig) {
+		await api.close();
+		return undefined;
+	}
+
+	configOverlay = createConfigOverlay(userConfig, typings, parsedOptions.paths);
+	return api;
+};
+
+const closeSession = (api: NativeApi) => {
+	// Closing is best effort: the session is abandoned either way.
+	void api.close().catch(() => undefined);
+};
+
+const closeOtherSessions = (state: OverlayState, configFile: string) => {
+	for (const [otherConfigFile, api] of state.sessions) {
+		if (otherConfigFile !== configFile) {
+			state.sessions.delete(otherConfigFile);
+			closeSession(api);
+		}
+	}
+};
+
+/** Closes every session. The next query starts afresh. */
+export const closeAllSessions = (state: OverlayState): void => {
+	for (const api of state.sessions.values()) {
+		closeSession(api);
+	}
+	state.sessions.clear();
+	state.isStale = true;
+};

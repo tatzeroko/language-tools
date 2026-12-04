@@ -1,60 +1,31 @@
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { normalizePath, type Span } from "@tatzeroko/core";
 import {
-	CompletionItemKind,
 	createConnection,
-	DidChangeWatchedFilesNotification,
-	type InitializeParams,
-	type InitializeResult,
-	type Location,
-	type Position,
 	ProposedFeatures,
-	type TextDocumentPositionParams,
-	TextDocumentSyncKind,
 	TextDocuments,
-	WatchKind,
 } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
-import { NativeOverlay } from "./native-overlay";
-import { isOurs, isTemplate, type RoutingOptions } from "./routing";
-import { WorkspaceService } from "./workspace-service";
-import decorateLanguageHandlers from "./handlers";
+import type { ServerContext } from "./context";
+import { decorateLanguageHandlers } from "./handlers";
+import { decorateLifecycle } from "./lifecycle";
+import { decorateRequests } from "./requests";
 
-type Options = RoutingOptions & {
-	workspaceRoot?: string;
-	/** Folder of the TypeScript 7.0 package the client runs, for typed answers. */
-	nativeTypeScript?: string;
-};
-
-export type ServerState = {
-	service?: WorkspaceService;
-	overlay?: NativeOverlay;
-	options: Options;
-	canWatch: boolean;
-};
-
-export type ServerContext = {
-	readonly connection: ReturnType<typeof createConnection>;
-	readonly documents: TextDocuments<TextDocument>;
-	readonly state: ServerState;
-};
-
-/** Starts the Tatzeroko language server. */
-export const startServer = () => {
+/**
+ * Starts the Tatzeroko language server on the process's standard streams or
+ * the transport named on its command line.
+ */
+export const startServer = (): void => {
 	const connection = createConnection(ProposedFeatures.all);
 	const documents = new TextDocuments(TextDocument);
-	
 
 	const context: ServerContext = {
 		connection,
 		documents,
-		state: {  options: {}, canWatch: false },
+		state: { options: {}, canWatchFiles: false },
 	};
 
 	decorateLifecycle(context);
 	decorateLanguageHandlers(context);
-	decorateRequest(context);
-
+	decorateRequests(context);
 
 	documents.listen(connection);
 	connection.listen();

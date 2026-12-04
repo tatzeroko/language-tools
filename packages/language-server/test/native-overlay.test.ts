@@ -9,7 +9,7 @@ import {
 	WorkspaceModel,
 } from "@tatzeroko/core";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { NativeOverlay } from "../src/native-overlay";
+import { createNativeOverlay, type NativeOverlay } from "../src/native-overlay";
 
 const typescript = path.dirname(
 	require.resolve("typescript-native/package.json"),
@@ -71,7 +71,7 @@ describe("NativeOverlay", () => {
 			".sfdx/typings/lwc/apex/Ctl.d.ts",
 			'declare module "@salesforce/apex/Ctl.find" { export default function find(p: any): Promise<any>; }',
 		);
-		overlay = new NativeOverlay({
+		overlay = createNativeOverlay({
 			typescript,
 			openText: (file) => open.get(file),
 			log: (message) => logs.push(message),
@@ -133,7 +133,7 @@ describe("NativeOverlay", () => {
 		const file = write("app/lwc/main/main.js", SCRIPT);
 		expect(await codes(file)).toBeUndefined();
 		expect(await codes("/elsewhere/a.js")).toBeUndefined();
-		const none = new NativeOverlay({
+		const none = createNativeOverlay({
 			typescript: at("nothing"),
 			openText: () => undefined,
 		});
