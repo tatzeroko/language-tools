@@ -1,4 +1,5 @@
 import { normalizePath } from "../workspace/paths";
+import type { LinkTarget } from "./link-target";
 import { metadataLinks } from "./links";
 
 /** A place in a metadata file that names code. */
@@ -94,7 +95,7 @@ export class LinkIndex {
 	}
 
 	/** Uses of a target, matched without regard to case, in indexing order. */
-	usesOf(target: string): LinkUse[] {
+	usesOf(target: LinkTarget): LinkUse[] {
 		const packedUses = this.uses.get(target.toLowerCase()) ?? [];
 		const linkUses: LinkUse[] = [];
 		for (let i = 0; i < packedUses.length; i += 3) {

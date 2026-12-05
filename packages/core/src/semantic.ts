@@ -7,6 +7,13 @@ import { LwcIndex } from "./lwc/lwc-index";
 import { attributeOfProperty } from "./lwc/template-completion";
 import { apiDeclaration } from "./lwc/template-hover";
 import { LinkIndex } from "./metadata/link-index";
+import {
+	type LinkTarget,
+	linkTarget,
+	parseLinkTarget,
+	qualifiedTarget,
+	UNKNOWN_OWNER,
+} from "./metadata/link-target";
 import { metadataKind, metadataLinks } from "./metadata/links";
 import {
 	labelUsesInApex,
@@ -521,8 +528,7 @@ export class SemanticWorkspace {
 	}
 
 	/**
-	 * Uses in metadata, markup and tests, read from the link index by target
-	 * (`class:Name`, `method:Class.name`, `field:Object.Field` and the like).
+	 * Uses in metadata, markup and tests, read from the link index by target.
 	 * A target without a namespace prefix is looked up with and without the
 	 * project's prefix. A certain use is never replaced by an uncertain one.
 	 */
@@ -530,7 +536,7 @@ export class SemanticWorkspace {
 		const usesByPosition = new Map<string, Reference>();
 		const componentsOf = this.componentsByProject();
 		const addUsesOf = (
-			target: string,
+			target: LinkTarget,
 			owner: SalesforceProject | undefined,
 			certain = true,
 			accepts: (file: string) => boolean = () => true,
@@ -568,7 +574,7 @@ export class SemanticWorkspace {
 				if (name) {
 					for (const module of [`c/${name}`, `${project?.namespace}/${name}`]) {
 						addUsesOf(
-							`component:${module}`,
+							linkTarget("component", module),
 							project,
 							true,
 							// The module, read as `c/`, names this component where it is used.
@@ -582,7 +588,10 @@ export class SemanticWorkspace {
 			} else if (symbol.kind === "type") {
 				if (symbol.owner.type.outer === undefined) {
 					for (const prefix of prefixes) {
-						addUsesOf(`class:${prefix}${symbol.owner.type.name}`, project);
+						addUsesOf(
+							linkTarget("class", `${prefix}${symbol.owner.type.name}`),
+							project,
+						);
 					}
 				}
 			} else if (symbol.kind === "member") {
@@ -591,20 +600,29 @@ export class SemanticWorkspace {
 					continue;
 				}
 
-				addUsesOf(`method:${owner.type.name}.${member.name}`, project);
+				addUsesOf(
+					qualifiedTarget("method", owner.type.name, member.name),
+					project,
+				);
 				const hasAnnotation = (pattern: RegExp) =>
 					member.annotations.some(({ name }) => pattern.test(name));
 				// A flow names the class, and a class has one invocable method.
 				if (hasAnnotation(/^invocablemethod$/i)) {
-					addUsesOf(`class:${owner.type.name}`, project, true, (use) =>
-						/\.flow(?:-meta\.xml)?$/.test(use),
+					addUsesOf(
+						linkTarget("class", owner.type.name),
+						project,
+						true,
+						(use) => /\.flow(?:-meta\.xml)?$/.test(use),
 					);
 				}
 
 				// Aura names a method without its class; its bundle's controller decides.
 				if (hasAnnotation(/^auraenabled$/i)) {
-					addUsesOf(`method:*.${member.name}`, project, false, (use) =>
-						this.auraController(use, owner.type.name),
+					addUsesOf(
+						qualifiedTarget("method", UNKNOWN_OWNER, member.name),
+						project,
+						false,
+						(use) => this.auraController(use, owner.type.name),
 					);
 				}
 			} else if (symbol.kind === "field") {
@@ -614,17 +632,25 @@ export class SemanticWorkspace {
 				for (const prefix of prefixes) {
 					for (const objectPrefix of prefixes) {
 						addUsesOf(
-							`field:${objectPrefix}${object}.${prefix}${symbol.name}`,
+							qualifiedTarget(
+								"field",
+								`${objectPrefix}${object}`,
+								`${prefix}${symbol.name}`,
+							),
 							project,
 						);
 					}
 				}
 
 				// A field named without its object may be this one.
-				addUsesOf(`field:*.${symbol.name}`, project, false);
+				addUsesOf(
+					qualifiedTarget("field", UNKNOWN_OWNER, symbol.name),
+					project,
+					false,
+				);
 			} else if (symbol.kind === "object") {
 				for (const prefix of prefixes) {
-					addUsesOf(`object:${prefix}${symbol.name}`, project);
+					addUsesOf(linkTarget("object", `${prefix}${symbol.name}`), project);
 				}
 			}
 		}
@@ -636,7 +662,7 @@ export class SemanticWorkspace {
 	private auraController(script: string, className: string): boolean {
 		const bundleFolder = script.replace(/\/[^/]+$/, "/");
 		return this.links
-			.usesOf(`class:${className}`)
+			.usesOf(linkTarget("class", className))
 			.some((use) => use.file.startsWith(bundleFolder));
 	}
 
@@ -723,7 +749,7 @@ export class SemanticWorkspace {
 		]);
 		for (const namespace of namespaces) {
 			for (const use of this.links.usesOf(
-				`${kind}:${namespace}.${name.toLowerCase()}`,
+				qualifiedTarget(kind, namespace, name.toLowerCase()),
 			)) {
 				if (
 					isTargetUse(
@@ -950,10 +976,7 @@ export class SemanticWorkspace {
 			return undefined;
 		}
 
-		// A link target is `kind:name`.
-		const colon = link.target.indexOf(":");
-		const kind = link.target.slice(0, colon);
-		const name = link.target.slice(colon + 1);
+		const { kind, name } = parseLinkTarget(link.target);
 		const topLevelTypes = (reference: string) =>
 			this.apex
 				.resolveType(reference, file)
@@ -978,7 +1001,7 @@ export class SemanticWorkspace {
 			case "field": {
 				const separator = name.indexOf(".");
 				const object = name.slice(0, separator);
-				if (object === "*") {
+				if (object === UNKNOWN_OWNER) {
 					return [];
 				}
 

@@ -1,15 +1,16 @@
 import { lwcImports } from "../lwc/facts";
-import { type NamedKind, namedModule, namedUsesInMarkup } from "./named";
+import {
+	type LinkKind,
+	type LinkTarget,
+	linkTarget,
+	UNKNOWN_OWNER,
+} from "./link-target";
+import { namedModule, namedUsesInMarkup } from "./named";
 
 /** A name in metadata, markup or a test, and what it stands for. */
 export type MetadataLink = {
-	/**
-	 * Lower case: `class:x`, `method:x.y`, `object:o`, `field:o.f`,
-	 * `component:ns/name` or `flow:f`. A field without its object is `field:*.f`.
-	 * Labels, permissions and resources are `label:ns.name`, with an empty
-	 * namespace when none is written.
-	 */
-	readonly target: string;
+	/** In lower case; see `LinkTarget` for its forms. */
+	readonly target: LinkTarget;
 	readonly offset: number;
 	readonly length: number;
 	/** False when the format does not say what the name means, as in a formula. */
@@ -18,14 +19,7 @@ export type MetadataLink = {
 
 /** Records a link; `name` is as the reader found it, before cleaning. */
 type Emit = (
-	kind:
-		| "class"
-		| "method"
-		| "object"
-		| "field"
-		| "component"
-		| "flow"
-		| NamedKind,
+	kind: LinkKind,
 	name: string,
 	offset: number,
 	certain: boolean,
@@ -69,7 +63,7 @@ export function metadataLinks(path: string, text: string): MetadataLink[] {
 		}
 
 		links.push({
-			target: `${type}:${cleanName.toLowerCase()}`,
+			target: linkTarget(type, cleanName.toLowerCase()),
 			offset,
 			length: writtenLength(text, offset, name),
 			certain,
@@ -209,7 +203,7 @@ function possibleFields(
 		const offset = base + match.index + match[0].length - field.length;
 		// `Other__r.Field__c` belongs to an object the text does not name.
 		const owner = parts.length === 1 ? object : undefined;
-		emit("field", `${owner ?? "*"}.${field}`, offset, false);
+		emit("field", `${owner ?? UNKNOWN_OWNER}.${field}`, offset, false);
 	}
 }
 
@@ -264,7 +258,7 @@ const fieldsOf =
 				} else {
 					emit(
 						"field",
-						`${owner ?? "*"}.${value}`,
+						`${owner ?? UNKNOWN_OWNER}.${value}`,
 						offset,
 						owner !== undefined,
 					);
@@ -295,7 +289,12 @@ const fieldsOf =
 			const child = /^([\w%]+)\.[\w%]+$/.exec(
 				list.values.get("relatedList") ?? "",
 			)?.[1];
-			emit("field", `${child ?? "*"}.${value}`, offset, child !== undefined);
+			emit(
+				"field",
+				`${child ?? UNKNOWN_OWNER}.${value}`,
+				offset,
+				child !== undefined,
+			);
 		}
 	};
 
@@ -351,7 +350,12 @@ const flow: Reader = (text, _path, emit) => {
 
 	for (const { value, offset, node } of pending) {
 		const object = node.values.get("object");
-		emit("field", `${object ?? "*"}.${value}`, offset, object !== undefined);
+		emit(
+			"field",
+			`${object ?? UNKNOWN_OWNER}.${value}`,
+			offset,
+			object !== undefined,
+		);
 	}
 };
 
@@ -371,7 +375,7 @@ const flexipage: Reader = (text, _path, emit) => {
 		} else if (tag === "fieldItem" && value.startsWith("Record.")) {
 			emit(
 				"field",
-				`${object ?? "*"}.${value.slice(7)}`,
+				`${object ?? UNKNOWN_OWNER}.${value.slice(7)}`,
 				offset + 7,
 				object !== undefined && !value.slice(7).includes("."),
 			);
@@ -521,7 +525,7 @@ const record: Reader = (text, path, emit) => {
 			const parts = value.split(".");
 			emit(
 				"field",
-				`${parts.length === 2 ? parts[0] : "*"}.${parts[parts.length - 1]}`,
+				`${parts.length === 2 ? parts[0] : UNKNOWN_OWNER}.${parts[parts.length - 1]}`,
 				offset + value.length - parts[parts.length - 1].length,
 				false,
 			);
