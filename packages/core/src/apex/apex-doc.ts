@@ -1,14 +1,23 @@
+/** The parts of an ApexDoc comment that typed declarations reuse. */
 export type ApexDocInfo = {
+	/** Untagged text before the first tag, joined into one line. */
 	description?: string;
+	/** The text of `@param params`, which describes the parameter object itself. */
 	paramSummary?: string;
 	paramDocs: Map<string, string>;
 	returns?: string;
 };
 
+/**
+ * Renders an Apex method's ApexDoc as JSDoc for the declaration of its
+ * imported function, which takes its arguments as one `params` object.
+ * Empty when there is no comment.
+ */
 export function renderApexDocBlock(docComment?: string) {
 	if (!docComment) {
 		return "";
 	}
+
 	const info = parseApexDocComment(docComment);
 	const lines = ["/**"];
 	if (info.description) {
@@ -26,20 +35,28 @@ export function renderApexDocBlock(docComment?: string) {
 		lines.push(` * @return ${info.returns}`);
 	}
 	lines.push(" */\n");
+
 	return `${lines.join("\n")}`;
 }
 
+/**
+ * Reads the description, `@param` and `@return` tags of an ApexDoc comment.
+ * Every other line, including one that starts with a different tag such as
+ * `@throws`, continues the description or tag before it, except that lines
+ * after `@param params` or an `@param` without a name are dropped.
+ */
 export function parseApexDocComment(comment: string): ApexDocInfo {
-	const raw = comment
+	const contentLines = comment
 		.replace(/^\/\*\*/, "")
 		.replace(/\*\/$/, "")
 		.split(/\r?\n/)
 		.map((line) => line.replace(/^\s*\*\s?/, "").trim())
 		.filter(Boolean);
+
 	const info: ApexDocInfo = { paramDocs: new Map() };
 	let mode: "description" | "param" | "return" = "description";
 	let currentParamName: string | undefined;
-	for (const line of raw) {
+	for (const line of contentLines) {
 		const tagMatch = line.match(/^@(param|return)\s+(.*)$/);
 		if (tagMatch) {
 			mode = tagMatch[1] === "param" ? "param" : "return";
@@ -75,5 +92,6 @@ export function parseApexDocComment(comment: string): ApexDocInfo {
 			info.returns = info.returns ? `${info.returns} ${line}`.trim() : line;
 		}
 	}
+
 	return info;
 }

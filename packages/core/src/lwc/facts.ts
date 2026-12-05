@@ -1,3 +1,4 @@
+/** A module a component script imports or re-exports. */
 export type LwcImport = {
 	readonly module: string;
 	/** Offset of the module name, without the quote. */
@@ -6,15 +7,19 @@ export type LwcImport = {
 	readonly local?: string;
 };
 
+/** A custom component used in a template. */
 export type LwcTag = {
 	/** Component module, e.g. `c/childItem`. */
 	readonly module: string;
+	/** Offset of the tag name, after `<`. */
 	readonly offset: number;
+	/** Length of the tag name. */
 	readonly length: number;
 	/** Attributes written in the start tag, in order. */
 	readonly attributes: ReadonlyArray<LwcAttribute>;
 };
 
+/** An attribute name in a start tag; `offset` is where the name starts. */
 export type LwcAttribute = {
 	/** As written, e.g. `record-id` or `lwc:spread`. */
 	readonly name: string;
@@ -35,40 +40,50 @@ export type LwcApi = {
  */
 export function lwcImports(text: string): LwcImport[] {
 	const code = blankComments(text);
-	const out: LwcImport[] = [];
+	const imports: LwcImport[] = [];
+	// `import x from 'm'`, `import 'm'`, `import('m')` and `export ... from 'm'`;
+	// group 1 is a default import's local name, group 3 the module.
 	const pattern =
 		/(?:^|[;}\s])(?:import\s+(?:([\w$]+)?[^'"`;()]*?\bfrom\s*)?|import\s*\(\s*|export\s+[^'"`;()]*?\bfrom\s*)(["'])([^"'\n]+)\2/g;
 	for (const match of code.matchAll(pattern)) {
 		const module = match[3];
 		const local = match[1];
-		out.push({
+		imports.push({
 			module,
 			offset: match.index + match[0].length - 1 - module.length,
+			// `import type { X } from` captures `type`, which is no local name.
 			...(local && local !== "type" ? { local } : {}),
 		});
 	}
-	return out;
+
+	return imports;
 }
 
-/** Custom component tags of a template: `<c-child-item>` is `c/childItem`. */
+/**
+ * Custom component tags of a template: `<c-child-item>` is `c/childItem`.
+ * Base components (`lightning-*`) and tags inside HTML comments are left out.
+ */
 export function lwcTags(html: string): LwcTag[] {
-	const out: LwcTag[] = [];
-	const text = html.replace(/<!--[\s\S]*?(?:-->|$)/g, (m) =>
-		" ".repeat(m.length),
+	const tags: LwcTag[] = [];
+	// Comments become spaces, so offsets stay valid.
+	const text = html.replace(/<!--[\s\S]*?(?:-->|$)/g, (comment) =>
+		" ".repeat(comment.length),
 	);
+
 	for (const match of text.matchAll(/<([a-z][a-z0-9]*)-([a-z][\w-]*)/g)) {
 		const [, namespace, name] = match;
 		if (namespace === "lightning") {
 			continue;
 		}
-		out.push({
-			module: `${namespace}/${name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())}`,
+		tags.push({
+			module: `${namespace}/${name.replace(/-([a-z0-9])/g, (_, character: string) => character.toUpperCase())}`,
 			offset: match.index + 1,
 			length: match[0].length - 1,
 			attributes: attributesFrom(text, match.index + match[0].length),
 		});
 	}
-	return out;
+
+	return tags;
 }
 
 /**
@@ -76,23 +91,29 @@ export function lwcTags(html: string): LwcTag[] {
  * tag that is still being typed: it stops at the end of the text.
  */
 function attributesFrom(text: string, from: number): LwcAttribute[] {
-	const out: LwcAttribute[] = [];
+	const attributes: LwcAttribute[] = [];
+	// Sticky: each match must start where the last ended, so reading stops at
+	// `>` or `/>`, the first thing that is not an attribute.
 	const pattern =
 		/\s*([^\s"'>/=]+)(?:\s*=\s*(?:"[^"]*"?|'[^']*'?|[^\s>]+))?|\s*\/(?!>)/y;
 	pattern.lastIndex = from;
 	for (
-		let m = pattern.exec(text);
-		m !== null && m[0] !== "";
-		m = pattern.exec(text)
+		let match = pattern.exec(text);
+		match !== null && match[0] !== "";
+		match = pattern.exec(text)
 	) {
-		if (m[1]) {
-			out.push({ name: m[1], offset: m.index + m[0].indexOf(m[1]) });
+		if (match[1]) {
+			attributes.push({
+				name: match[1],
+				offset: match.index + match[0].indexOf(match[1]),
+			});
 		}
 		if (pattern.lastIndex >= text.length) {
 			break;
 		}
 	}
-	return out;
+
+	return attributes;
 }
 
 /**
@@ -109,9 +130,12 @@ export const propertyOfAttribute = (name: string): string | undefined => {
 	) {
 		return undefined;
 	}
+
 	return (
 		SPECIAL_PROPERTIES.get(name) ??
-		name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
+		name.replace(/-([a-z0-9])/g, (_, character: string) =>
+			character.toUpperCase(),
+		)
 	);
 };
 
@@ -209,31 +233,37 @@ export const SPECIAL_ATTRIBUTES = new Map(
  */
 export function lwcApi(text: string): LwcApi[] {
 	const code = blankStrings(blankComments(text));
-	const out: LwcApi[] = [];
-	for (const m of code.matchAll(
+	const members: LwcApi[] = [];
+	for (const match of code.matchAll(
 		/@api\s+(?:(?:static|async)\s+)*(?:(?:get|set)\s+)?\*?\s*([A-Za-z_$][\w$]*)/g,
 	)) {
-		const name = m[1];
-		out.push({
+		const name = match[1];
+		members.push({
 			name,
-			offset: m.index + m[0].length - name.length,
+			offset: match.index + match[0].length - name.length,
 			length: name.length,
 		});
 	}
-	return out;
+
+	return members;
 }
 
-/** Replaces the contents of strings with spaces, keeping offsets. */
+/**
+ * Replaces the contents of strings with spaces, keeping offsets and line
+ * breaks. Quotes stay; a string left open ends at its line break, or at the
+ * end of the text for a template literal.
+ */
 function blankStrings(text: string): string {
-	let out = "";
+	let blanked = "";
 	let i = 0;
 	while (i < text.length) {
 		const quote = text[i];
 		if (quote !== '"' && quote !== "'" && quote !== "`") {
-			out += quote;
+			blanked += quote;
 			i++;
 			continue;
 		}
+
 		let j = i + 1;
 		while (j < text.length && text[j] !== quote) {
 			if (text[j] === "\\") {
@@ -243,54 +273,69 @@ function blankStrings(text: string): string {
 			}
 			j++;
 		}
+
 		const end = Math.min(j, text.length);
-		out += quote + text.slice(i + 1, end).replace(/[^\n]/g, " ");
+		blanked += quote + text.slice(i + 1, end).replace(/[^\n]/g, " ");
 		if (j < text.length && text[j] === quote) {
-			out += quote;
+			blanked += quote;
 		}
 		i = j < text.length && text[j] === quote ? j + 1 : end;
 	}
-	return out;
+
+	return blanked;
 }
 
+/**
+ * Replaces comments with spaces, keeping offsets and line breaks. Strings and
+ * regular expression literals are stepped over, so a `//` inside them is not
+ * taken for a comment.
+ */
 function blankComments(text: string): string {
-	let out = "";
+	let blanked = "";
+	// Start of the text not yet copied into `blanked`.
 	let from = 0;
 	let i = 0;
 	const blank = (to: number) => {
-		out += text.slice(from, i) + text.slice(i, to).replace(/[^\n]/g, " ");
+		blanked += text.slice(from, i) + text.slice(i, to).replace(/[^\n]/g, " ");
 		from = to;
 		i = to;
 	};
+
 	while (i < text.length) {
-		const c = text[i];
-		if (c === '"' || c === "'" || c === "`") {
+		const character = text[i];
+		if (character === '"' || character === "'" || character === "`") {
 			i++;
-			while (i < text.length && text[i] !== c) {
+			while (i < text.length && text[i] !== character) {
 				if (text[i] === "\\") {
 					i++;
-				} else if (text[i] === "\n" && c !== "`") {
+				} else if (text[i] === "\n" && character !== "`") {
 					break;
 				}
 				i++;
 			}
 			i++;
-		} else if (c === "/" && text[i + 1] === "/") {
+		} else if (character === "/" && text[i + 1] === "/") {
 			const end = text.indexOf("\n", i);
 			blank(end < 0 ? text.length : end);
-		} else if (c === "/" && text[i + 1] === "*") {
+		} else if (character === "/" && text[i + 1] === "*") {
 			const end = text.indexOf("*/", i + 2);
 			blank(end < 0 ? text.length : end + 2);
-		} else if (c === "/") {
+		} else if (character === "/") {
 			i = skipRegex(text, i);
 		} else {
 			i++;
 		}
 	}
-	return out + text.slice(from);
+
+	return blanked + text.slice(from);
 }
 
-/** Moves past a regular expression literal, or past a division sign. */
+/**
+ * Moves past a regular expression literal, or past a division sign. A `/` is
+ * taken to start a literal when the code before it ends in an operator, an
+ * opening bracket, `return` or `typeof`, or nothing; a literal must close on
+ * its own line.
+ */
 function skipRegex(text: string, at: number): number {
 	const before = text.slice(Math.max(0, at - 80), at).trimEnd();
 	if (
@@ -298,21 +343,23 @@ function skipRegex(text: string, at: number): number {
 	) {
 		return at + 1;
 	}
+
 	let inClass = false;
 	for (let i = at + 1; i < text.length; i++) {
-		const c = text[i];
-		if (c === "\n") {
+		const character = text[i];
+		if (character === "\n") {
 			return at + 1;
 		}
-		if (c === "\\") {
+		if (character === "\\") {
 			i++;
-		} else if (c === "[") {
+		} else if (character === "[") {
 			inClass = true;
-		} else if (c === "]") {
+		} else if (character === "]") {
 			inClass = false;
-		} else if (c === "/" && !inClass) {
+		} else if (character === "/" && !inClass) {
 			return i + 1;
 		}
 	}
+
 	return at + 1;
 }

@@ -16,12 +16,14 @@ export function apiDeclaration(
 	) {
 		return undefined;
 	}
+
 	const end = script.indexOf("\n", offset);
 	const declaration = script
 		.slice(decorator, end < 0 ? undefined : end)
 		.replace(/\s*\{.*$/, "")
 		.replace(/\s+/g, " ")
 		.trim();
+
 	const comment = /\/\*\*((?:[^*]|\*(?!\/))*)\*\/\s*$/.exec(
 		script.slice(0, decorator),
 	);
@@ -30,5 +32,6 @@ export function apiDeclaration(
 		.map((line) => line.replace(/^\s*\*?\s?/, "").trimEnd())
 		.join("\n")
 		.trim();
+
 	return documentation ? { declaration, documentation } : { declaration };
 }
