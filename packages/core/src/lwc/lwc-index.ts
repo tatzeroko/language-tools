@@ -57,8 +57,11 @@ export class LwcIndex {
 
 	/** Templates and their tags, for every template of the workspace. */
 	*templates(): Generator<[string, ReadonlyArray<LwcTag>]> {
-		for (const [file, { tags }] of this.files)
-			if (tags.length > 0) yield [file, tags];
+		for (const [file, { tags }] of this.files) {
+			if (tags.length > 0) {
+				yield [file, tags];
+			}
+		}
 	}
 
 	/** Component modules a project can import, with their script files. */
@@ -66,15 +69,23 @@ export class LwcIndex {
 		const out = new Map<string, string>();
 		for (const file of [...this.files.keys()].sort()) {
 			const match = /\/lwc\/([^/]+)\/([^/]+)\.(js|ts)$/.exec(file);
-			if (!match || match[1] !== match[2]) continue;
+			if (!match || match[1] !== match[2]) {
+				continue;
+			}
 			const owner = this.model.projectOf(file);
-			if (!owner) continue;
+			if (!owner) {
+				continue;
+			}
 			const same =
 				owner.namespace.toLowerCase() === project.namespace.toLowerCase();
-			if (!same && owner.namespace === "") continue;
+			if (!same && owner.namespace === "") {
+				continue;
+			}
 			const module = `${same ? "c" : owner.namespace}/${match[1]}`;
 			// The project's own component outranks one from a sibling.
-			if (!out.has(module) || owner === project) out.set(module, file);
+			if (!out.has(module) || owner === project) {
+				out.set(module, file);
+			}
 		}
 		return out;
 	}
@@ -86,12 +97,19 @@ export class LwcIndex {
 		const out: Array<{ file: string; offset: number; length: number }> = [];
 		for (const [file, { imports, tags }] of this.files) {
 			const project = this.model.projectOf(file);
-			if (!project) continue;
-			for (const { module, offset } of imports)
-				if (matches(module, project))
+			if (!project) {
+				continue;
+			}
+			for (const { module, offset } of imports) {
+				if (matches(module, project)) {
 					out.push({ file, offset, length: module.length });
-			for (const { module, offset, length } of tags)
-				if (matches(module, project)) out.push({ file, offset, length });
+				}
+			}
+			for (const { module, offset, length } of tags) {
+				if (matches(module, project)) {
+					out.push({ file, offset, length });
+				}
+			}
 		}
 		return out;
 	}

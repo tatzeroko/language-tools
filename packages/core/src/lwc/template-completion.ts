@@ -36,10 +36,14 @@ export function completeInTemplate(
 	offset: number,
 ): TemplateCompletion | undefined {
 	const project = model.projectOf(file);
-	if (!project) return undefined;
+	if (!project) {
+		return undefined;
+	}
 	const before = text.slice(0, offset);
 	const open = before.lastIndexOf("<");
-	if (open < 0 || before.lastIndexOf(">") > open) return undefined;
+	if (open < 0 || before.lastIndexOf(">") > open) {
+		return undefined;
+	}
 	const inside = before.slice(open + 1);
 	const components = lwc.components(project);
 	const tagOf = (module: string) => {
@@ -65,16 +69,26 @@ export function completeInTemplate(
 
 	// An attribute name being typed in a component's start tag.
 	const tag = /^([a-z][a-z0-9]*-[\w-]*)\s/.exec(inside);
-	if (!tag) return undefined;
+	if (!tag) {
+		return undefined;
+	}
 	const rest = inside.slice(tag[0].length);
 	// Inside a value: an odd number of quotes, or right after `=`.
-	if ((rest.match(/"/g)?.length ?? 0) % 2 === 1) return undefined;
-	if ((rest.match(/'/g)?.length ?? 0) % 2 === 1) return undefined;
+	if ((rest.match(/"/g)?.length ?? 0) % 2 === 1) {
+		return undefined;
+	}
+	if ((rest.match(/'/g)?.length ?? 0) % 2 === 1) {
+		return undefined;
+	}
 	const partial = /(?:^|\s)([\w-]*)$/.exec(rest);
-	if (!partial) return undefined;
+	if (!partial) {
+		return undefined;
+	}
 	const module = [...components.keys()].find((m) => tagOf(m) === tag[1]);
 	const script = module && components.get(module);
-	if (!script) return undefined;
+	if (!script) {
+		return undefined;
+	}
 	const present = new Set(
 		[...rest.matchAll(/([^\s"'>/=]+)\s*(?:=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g)]
 			.map((m) => m[1])

@@ -38,7 +38,9 @@ export function sourceMap(
 			generatedColumn = 0;
 		}
 		let index = sources.indexOf(mapping.source);
-		if (index < 0) index = sources.push(mapping.source) - 1;
+		if (index < 0) {
+			index = sources.push(mapping.source) - 1;
+		}
 		// Start and end of the name, so nothing after it maps to the source.
 		for (const add of [0, mapping.length]) {
 			lines[lines.length - 1].push(
@@ -79,19 +81,22 @@ export function originalPosition(
 	let found: (Position & { source: string }) | undefined;
 	for (const [i, segments] of mappings.split(";").entries()) {
 		let generated = 0;
-		if (i > line) break;
+		if (i > line) {
+			break;
+		}
 		for (const segment of segments ? segments.split(",") : []) {
 			const [g, s, l, c] = decode(segment);
 			generated += g;
 			source += s;
 			sourceLine += l;
 			sourceColumn += c;
-			if (i === line && generated === column)
+			if (i === line && generated === column) {
 				found = {
 					source: sources[source],
 					line: sourceLine,
 					column: sourceColumn,
 				};
+			}
 		}
 	}
 	return found;
@@ -105,7 +110,9 @@ function decode(segment: string): number[] {
 		const digit = BASE64.indexOf(character);
 		value |= (digit & 31) << shift;
 		shift += 5;
-		if (digit & 32) continue;
+		if (digit & 32) {
+			continue;
+		}
 		out.push(value & 1 ? -(value >> 1) : value >> 1);
 		value = 0;
 		shift = 0;

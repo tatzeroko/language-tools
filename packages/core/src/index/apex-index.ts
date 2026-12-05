@@ -84,7 +84,9 @@ export class ApexIndex {
 		const all = [...this.files];
 		this.files.clear();
 		this.byName.clear();
-		for (const [file, entry] of all) this.store(file, entry.facts);
+		for (const [file, entry] of all) {
+			this.store(file, entry.facts);
+		}
 		this.changes++;
 	}
 
@@ -96,7 +98,9 @@ export class ApexIndex {
 		const changed = !previous || signature(previous.facts) !== signature(facts);
 		this.drop(file);
 		this.store(file, facts);
-		if (changed) this.changes++;
+		if (changed) {
+			this.changes++;
+		}
 		// Even a body edit replaces the type objects the hierarchy refers to.
 		this.cachedHierarchy = undefined;
 		return changed;
@@ -104,7 +108,9 @@ export class ApexIndex {
 
 	remove(path: string): boolean {
 		const removed = this.drop(normalizePath(path));
-		if (removed) this.changes++;
+		if (removed) {
+			this.changes++;
+		}
 		return removed;
 	}
 
@@ -140,25 +146,35 @@ export class ApexIndex {
 				({ type }) =>
 					type.outer !== undefined && type.name.toLowerCase() === parts[0],
 			);
-			if (inner) return [{ ...inner, visibility: "own" }];
+			if (inner) {
+				return [{ ...inner, visibility: "own" }];
+			}
 		}
 
 		const candidates: TypeResolution[] = [];
 		const name = parts[parts.length - 1];
 		for (const candidate of this.byName.get(name) ?? []) {
-			if (!matches(candidate, parts, project?.namespace ?? "")) continue;
+			if (!matches(candidate, parts, project?.namespace ?? "")) {
+				continue;
+			}
 			const visibility = this.visibilityOf(unit, project, candidate);
-			if (visibility === undefined) continue;
+			if (visibility === undefined) {
+				continue;
+			}
 			// A class named like a platform type shadows it only where it is
 			// surely deployed: not from undeclared packages, nor into code outside
 			// package directories, which is deployed on its own.
 			const unsure =
 				visibility === "undeclared" ||
 				(unit === undefined && candidate.unit !== undefined);
-			if (unsure && PLATFORM_NAMES.has(parts[0])) continue;
+			if (unsure && PLATFORM_NAMES.has(parts[0])) {
+				continue;
+			}
 			candidates.push({ ...candidate, visibility });
 		}
-		if (candidates.length < 2) return candidates;
+		if (candidates.length < 2) {
+			return candidates;
+		}
 		const best = Math.min(...candidates.map((c) => RANK[c.visibility]));
 		return candidates.filter((c) => RANK[c.visibility] === best);
 	}
@@ -170,12 +186,17 @@ export class ApexIndex {
 	resolveMember(owner: IndexedType, name: string): MemberOf[] {
 		const wanted = name.toLowerCase();
 		const found = new Map<string, MemberOf>();
-		for (const current of [owner, ...this.ancestors(owner).types])
+		for (const current of [owner, ...this.ancestors(owner).types]) {
 			for (const member of current.type.members) {
-				if (member.name.toLowerCase() !== wanted) continue;
+				if (member.name.toLowerCase() !== wanted) {
+					continue;
+				}
 				const key = this.signature(current, member);
-				if (!found.has(key)) found.set(key, { owner: current, member });
+				if (!found.has(key)) {
+					found.set(key, { owner: current, member });
+				}
 			}
+		}
 		return [...found.values()];
 	}
 
@@ -188,22 +209,26 @@ export class ApexIndex {
 		readonly outside: ReadonlySet<string>;
 	} {
 		const cached = this.hierarchy().ancestors.get(owner.type);
-		if (cached) return cached;
+		if (cached) {
+			return cached;
+		}
 		const seen = new Set<ApexType>([owner.type]);
 		const types: IndexedType[] = [];
 		const outside = new Set<string>();
 		let level: IndexedType[] = [owner];
 		while (level.length > 0) {
 			const next: IndexedType[] = [];
-			for (const current of level)
+			for (const current of level) {
 				for (const superType of current.type.superTypes) {
 					const resolved = this.resolveType(superType, current.file);
-					if (resolved.length !== 1) outside.add(platformName(superType));
-					else if (!seen.has(resolved[0].type)) {
+					if (resolved.length !== 1) {
+						outside.add(platformName(superType));
+					} else if (!seen.has(resolved[0].type)) {
 						seen.add(resolved[0].type);
 						next.push(resolved[0]);
 					}
 				}
+			}
 			const rank = ({ type }: IndexedType) =>
 				type.kind === "interface" ? 1 : 0;
 			next.sort((a, b) => rank(a) - rank(b));
@@ -221,21 +246,28 @@ export class ApexIndex {
 		const out: IndexedType[] = [];
 		const seen = new Set<ApexType>([owner.type]);
 		const pending = [owner.type];
-		for (let type = pending.pop(); type; type = pending.pop())
+		for (let type = pending.pop(); type; type = pending.pop()) {
 			for (const child of children.get(type) ?? []) {
-				if (seen.has(child.type)) continue;
+				if (seen.has(child.type)) {
+					continue;
+				}
 				seen.add(child.type);
 				out.push(child);
 				pending.push(child.type);
 			}
+		}
 		return out;
 	}
 
 	/** Whether `a` is `b` or inherits from it; undefined when not known. */
 	isSubtype(a: IndexedType, b: IndexedType): boolean | undefined {
-		if (a.type === b.type) return true;
+		if (a.type === b.type) {
+			return true;
+		}
 		const { types, complete } = this.ancestors(a);
-		if (types.some(({ type }) => type === b.type)) return true;
+		if (types.some(({ type }) => type === b.type)) {
+			return true;
+		}
 		return complete ? false : undefined;
 	}
 
@@ -248,24 +280,30 @@ export class ApexIndex {
 		/** False when a platform type may declare it too. */
 		readonly complete: boolean;
 	} {
-		if (!isOverridable(member))
+		if (!isOverridable(member)) {
 			return { members: [{ owner, member }], complete: true };
+		}
 		const key = this.signature(owner, member);
 		const members = new Map<ApexMember, MemberOf>();
 		const visited = new Set<ApexType>();
 		let complete = true;
 		const pending = [owner];
 		for (let type = pending.pop(); type; type = pending.pop()) {
-			if (visited.has(type.type)) continue;
+			if (visited.has(type.type)) {
+				continue;
+			}
 			visited.add(type.type);
 			const own = type.type.members.filter(
 				(candidate) =>
 					isOverridable(candidate) && this.signature(type, candidate) === key,
 			);
-			for (const candidate of own)
+			for (const candidate of own) {
 				members.set(candidate, { owner: type, member: candidate });
+			}
 			const up = this.ancestors(type);
-			if (own.length > 0 && !up.complete) complete = false;
+			if (own.length > 0 && !up.complete) {
+				complete = false;
+			}
 			// Types without the member still connect those above and below them.
 			const declares = (t: IndexedType) =>
 				t.type.members.some(
@@ -273,12 +311,13 @@ export class ApexIndex {
 						isOverridable(candidate) && this.signature(t, candidate) === key,
 				);
 			pending.push(...up.types.filter(declares));
-			if (own.length > 0)
+			if (own.length > 0) {
 				for (const below of this.descendants(type)) {
 					pending.push(below);
 					// A class may inherit the method for an interface it implements.
 					pending.push(...this.ancestors(below).types.filter(declares));
 				}
+			}
 		}
 		return { members: [...members.values()], complete };
 	}
@@ -286,7 +325,9 @@ export class ApexIndex {
 	/** Name, kind and parameter types, spelled the same for equal types. */
 	private signature(owner: IndexedType, member: ApexMember): string {
 		const name = member.name.toLowerCase();
-		if (member.kind !== "method" && member.kind !== "constructor") return name;
+		if (member.kind !== "method" && member.kind !== "constructor") {
+			return name;
+		}
 		const types = member.params.map(({ type }) =>
 			this.canonicalType(type, owner.file),
 		);
@@ -306,8 +347,9 @@ export class ApexIndex {
 		return out
 			.replace(/[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*/g, (name) => {
 				const found = this.resolveType(name, file);
-				if (found.length !== 1)
+				if (found.length !== 1) {
 					return name.replace(/^(?:system|schema)\./i, "");
+				}
 				const { type: target, unit } = found[0];
 				const path = [target.outer, target.name].filter(Boolean).join(".");
 				return `${unit?.id ?? ""}:${path}`;
@@ -316,8 +358,9 @@ export class ApexIndex {
 	}
 
 	private hierarchy(): Hierarchy {
-		if (this.cachedHierarchy?.version === this.changes)
+		if (this.cachedHierarchy?.version === this.changes) {
 			return this.cachedHierarchy;
+		}
 		const children = new Map<ApexType, IndexedType[]>();
 		// Set first, because resolving does not need it but caching does.
 		this.cachedHierarchy = {
@@ -325,15 +368,22 @@ export class ApexIndex {
 			children,
 			ancestors: new Map(),
 		};
-		for (const { types } of this.files.values())
-			for (const entry of types)
+		for (const { types } of this.files.values()) {
+			for (const entry of types) {
 				for (const superType of entry.type.superTypes) {
 					const resolved = this.resolveType(superType, entry.file);
-					if (resolved.length !== 1) continue;
+					if (resolved.length !== 1) {
+						continue;
+					}
 					const list = children.get(resolved[0].type);
-					if (list) list.push(entry);
-					else children.set(resolved[0].type, [entry]);
+					if (list) {
+						list.push(entry);
+					} else {
+						children.set(resolved[0].type, [entry]);
+					}
 				}
+			}
+		}
 		return this.cachedHierarchy;
 	}
 
@@ -343,10 +393,15 @@ export class ApexIndex {
 	 */
 	filesMentioning(identifier: string): string[] {
 		const id = this.pool.lookup(identifier);
-		if (id === undefined) return [];
+		if (id === undefined) {
+			return [];
+		}
 		const out: string[] = [];
-		for (const [file, { facts }] of this.files)
-			if (contains(facts.symbols, id)) out.push(file);
+		for (const [file, { facts }] of this.files) {
+			if (contains(facts.symbols, id)) {
+				out.push(file);
+			}
+		}
 		return out;
 	}
 
@@ -359,16 +414,23 @@ export class ApexIndex {
 			// Code outside package directories belongs to its project as a whole,
 			// as unpackaged source does.
 			const project = unit?.project ?? this.model.projectOf(file);
-			if (project === fromProject) return "own";
-			if (!unit) return "undeclared";
+			if (project === fromProject) {
+				return "own";
+			}
+			if (!unit) {
+				return "undeclared";
+			}
 		} else if (!unit) {
 			return "undeclared";
 		}
 		const visibility = from ? this.model.visibility(from, unit) : "undeclared";
-		if (visibility === "own") return visibility;
+		if (visibility === "own") {
+			return visibility;
+		}
 		// A package never contains or depends on unpackaged source.
-		if (from?.packageName !== undefined && unit.packageName === undefined)
+		if (from?.packageName !== undefined && unit.packageName === undefined) {
 			return undefined;
+		}
 		const namespaced = unit.project.namespace !== "";
 		const sameNamespace =
 			unit.project.namespace.toLowerCase() ===
@@ -378,7 +440,9 @@ export class ApexIndex {
 			const shared = type.annotations.some(
 				({ name }) => name.toLowerCase() === "namespaceaccessible",
 			);
-			if (!sameNamespace || !shared) return undefined;
+			if (!sameNamespace || !shared) {
+				return undefined;
+			}
 		}
 		return visibility;
 	}
@@ -397,20 +461,28 @@ export class ApexIndex {
 		for (const entry of types) {
 			const key = entry.type.name.toLowerCase();
 			const list = this.byName.get(key);
-			if (list) list.push(entry);
-			else this.byName.set(key, [entry]);
+			if (list) {
+				list.push(entry);
+			} else {
+				this.byName.set(key, [entry]);
+			}
 		}
 	}
 
 	private drop(file: string): boolean {
 		const entry = this.files.get(file);
-		if (!entry) return false;
+		if (!entry) {
+			return false;
+		}
 		this.files.delete(file);
 		for (const { type } of entry.types) {
 			const key = type.name.toLowerCase();
 			const rest = (this.byName.get(key) ?? []).filter((t) => t.file !== file);
-			if (rest.length > 0) this.byName.set(key, rest);
-			else this.byName.delete(key);
+			if (rest.length > 0) {
+				this.byName.set(key, rest);
+			} else {
+				this.byName.delete(key);
+			}
 		}
 		return true;
 	}
@@ -434,14 +506,20 @@ function matches(
 	parts: ReadonlyArray<string>,
 	fromNamespace: string,
 ): boolean {
-	if (type.kind === "trigger") return false;
+	if (type.kind === "trigger") {
+		return false;
+	}
 	const namespace = unit?.project.namespace.toLowerCase() ?? "";
 	const own = [type.outer?.toLowerCase(), type.name.toLowerCase()].filter(
 		(part): part is string => part !== undefined,
 	);
 	const path = parts.join(".");
-	if (namespace !== "" && path === `${namespace}.${own.join(".")}`) return true;
-	if (path !== own.join(".")) return false;
+	if (namespace !== "" && path === `${namespace}.${own.join(".")}`) {
+		return true;
+	}
+	if (path !== own.join(".")) {
+		return false;
+	}
 	// Unqualified names never cross into a foreign namespace.
 	return namespace === "" || namespace === fromNamespace.toLowerCase();
 }
@@ -451,9 +529,14 @@ function contains(sorted: Uint32Array, value: number): boolean {
 	let high = sorted.length - 1;
 	while (low <= high) {
 		const mid = (low + high) >> 1;
-		if (sorted[mid] === value) return true;
-		if (sorted[mid] < value) low = mid + 1;
-		else high = mid - 1;
+		if (sorted[mid] === value) {
+			return true;
+		}
+		if (sorted[mid] < value) {
+			low = mid + 1;
+		} else {
+			high = mid - 1;
+		}
 	}
 	return false;
 }

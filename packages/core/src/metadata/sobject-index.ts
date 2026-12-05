@@ -86,12 +86,16 @@ export class SObjectIndex {
 			return;
 		}
 		const match = FIELD.exec(file) ?? OBJECT.exec(file);
-		if (!match) return;
+		if (!match) {
+			return;
+		}
 		const object = match[1];
 		let field: SObjectField | undefined;
 		if (FIELD.test(file)) {
 			const name = tag(xml, "fullName");
-			if (!name) return;
+			if (!name) {
+				return;
+			}
 			const referenceTo = tag(xml, "referenceTo");
 			const relationshipName = tag(xml, "relationshipName");
 			const offset = Math.max(0, xml.indexOf(name, xml.indexOf("<fullName>")));
@@ -108,22 +112,31 @@ export class SObjectIndex {
 		this.files.set(file, { object, ...(field ? { field } : {}) });
 		const key = object.toLowerCase();
 		const list = this.byObject.get(key);
-		if (list) list.add(file);
-		else this.byObject.set(key, new Set([file]));
+		if (list) {
+			list.add(file);
+		} else {
+			this.byObject.set(key, new Set([file]));
+		}
 	}
 
 	private updateDescribed(file: string, root: string, text: string) {
 		const [type] = extractApexFacts(text, this.pool).types;
-		if (!type) return;
+		if (!type) {
+			return;
+		}
 		const fields = new Map<string, SObjectField>();
 		let line = 0;
 		let lineStart = 0;
 		for (const member of type.members) {
-			if (member.kind !== "field") continue;
+			if (member.kind !== "field") {
+				continue;
+			}
 			// Members are in order, so the file is walked once.
 			for (;;) {
 				const next = text.indexOf("\n", lineStart);
-				if (next < 0 || next >= member.offset) break;
+				if (next < 0 || next >= member.offset) {
+					break;
+				}
 				lineStart = next + 1;
 				line++;
 			}
@@ -151,12 +164,16 @@ export class SObjectIndex {
 			return true;
 		}
 		const source = this.files.get(file);
-		if (!source) return false;
+		if (!source) {
+			return false;
+		}
 		this.files.delete(file);
 		const key = source.object.toLowerCase();
 		const list = this.byObject.get(key);
 		list?.delete(file);
-		if (list?.size === 0) this.byObject.delete(key);
+		if (list?.size === 0) {
+			this.byObject.delete(key);
+		}
 		return true;
 	}
 
@@ -178,24 +195,34 @@ export class SObjectIndex {
 			const prefix = namespace && !own ? `${namespace}__` : "";
 			// A managed field can extend an object it does not own, e.g. Account.
 			const names = new Set([wanted]);
-			if (prefix && wanted.startsWith(prefix))
+			if (prefix && wanted.startsWith(prefix)) {
 				names.add(wanted.slice(prefix.length));
+			}
 			for (const local of names) {
 				for (const file of this.byObject.get(local) ?? []) {
 					const project = this.model.projectOf(file);
-					if ((project?.namespace.toLowerCase() ?? "") !== namespace) continue;
+					if ((project?.namespace.toLowerCase() ?? "") !== namespace) {
+						continue;
+					}
 					const source = this.files.get(file);
-					if (!source) continue;
+					if (!source) {
+						continue;
+					}
 					const custom = /__\w+$/.test(source.object);
 					// Unprefixed custom names belong to the asker's own namespace.
-					if (custom && prefix && local === wanted) continue;
+					if (custom && prefix && local === wanted) {
+						continue;
+					}
 					display ??= custom ? prefix + source.object : source.object;
-					if (!source.field && OBJECT.test(file)) objectFile ??= file;
-					if (source.field)
+					if (!source.field && OBJECT.test(file)) {
+						objectFile ??= file;
+					}
+					if (source.field) {
 						fields.set(prefix + source.field.name.toLowerCase(), {
 							...source.field,
 							name: prefix + source.field.name,
 						});
+					}
 				}
 			}
 		}
@@ -205,10 +232,15 @@ export class SObjectIndex {
 		if (describe) {
 			display ??= describe.name;
 			// Source metadata is nearer to the code than the last describe.
-			for (const [key, field] of describe.fields)
-				if (!fields.has(key)) fields.set(key, field);
+			for (const [key, field] of describe.fields) {
+				if (!fields.has(key)) {
+					fields.set(key, field);
+				}
+			}
 		}
-		if (display === undefined) return undefined;
+		if (display === undefined) {
+			return undefined;
+		}
 		return objectFile
 			? { name: display, file: objectFile, fields }
 			: { name: display, fields };
@@ -221,7 +253,9 @@ export class SObjectIndex {
 		fromFile: string,
 	): SObjectField | undefined {
 		const view = this.object(object, fromFile);
-		if (!view) return undefined;
+		if (!view) {
+			return undefined;
+		}
 		const wanted = field.toLowerCase();
 		return (
 			view.fields.get(wanted) ??
@@ -241,20 +275,26 @@ export class SObjectIndex {
 		relationship: string,
 		fromFile: string,
 	): { readonly object: string; readonly field: SObjectField } | undefined {
-		if (!/__r$/i.test(relationship)) return undefined;
+		if (!/__r$/i.test(relationship)) {
+			return undefined;
+		}
 		const wanted = relationship.slice(0, -3).toLowerCase();
 		const target = object.toLowerCase();
 		const project = this.model.projectOf(fromFile);
 		const found = new Map<string, SObjectField>();
-		for (const { object: child, field } of this.files.values())
+		for (const { object: child, field } of this.files.values()) {
 			if (
 				field?.relationshipName?.toLowerCase() === wanted &&
 				field.referenceTo?.toLowerCase() === target &&
 				this.model.projectOf(field.file) === project
-			)
+			) {
 				found.set(child, field);
+			}
+		}
 		// Two lookups with the same relationship name cannot both be meant.
-		if (found.size !== 1) return undefined;
+		if (found.size !== 1) {
+			return undefined;
+		}
 		const [[child, field]] = found;
 		return { object: child, field };
 	}
@@ -276,9 +316,13 @@ export class SObjectIndex {
 	 * list). Empty when the field leads nowhere decided.
 	 */
 	target(field: SObjectField, fromFile: string): string {
-		if (field.referenceTo) return field.referenceTo;
+		if (field.referenceTo) {
+			return field.referenceTo;
+		}
 		const type = field.apexType;
-		if (!type || !/^\w+$/.test(type) || /^sobject$/i.test(type)) return "";
+		if (!type || !/^\w+$/.test(type) || /^sobject$/i.test(type)) {
+			return "";
+		}
 		return this.object(type, fromFile) ? type : "";
 	}
 
@@ -289,10 +333,15 @@ export class SObjectIndex {
 		fromFile: string,
 	): string | undefined {
 		const found = this.field(object, field, fromFile);
-		if (!found) return this.childType(object, field, fromFile);
-		if (found.apexType) return found.apexType;
-		if (field.toLowerCase().endsWith("__r"))
+		if (!found) {
+			return this.childType(object, field, fromFile);
+		}
+		if (found.apexType) {
+			return found.apexType;
+		}
+		if (field.toLowerCase().endsWith("__r")) {
 			return found.referenceTo ?? "SObject";
+		}
 		return APEX_TYPES[found.type.toLowerCase()] ?? "String";
 	}
 }

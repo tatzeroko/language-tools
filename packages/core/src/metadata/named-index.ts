@@ -25,7 +25,9 @@ export class NamedIndex {
 	/** Returns true when the file holds definitions. */
 	update(path: string, text: string): boolean {
 		const file = normalizePath(path);
-		if (namedKindOf(file) === undefined) return false;
+		if (namedKindOf(file) === undefined) {
+			return false;
+		}
 		this.files.set(file, namedDefinitions(file, text));
 		return true;
 	}
@@ -42,7 +44,11 @@ export class NamedIndex {
 	*all(): Generator<IndexedNamed> {
 		for (const [file, definitions] of this.files) {
 			const project = this.model.projectOf(file);
-			if (project) for (const d of definitions) yield { ...d, file, project };
+			if (project) {
+				for (const d of definitions) {
+					yield { ...d, file, project };
+				}
+			}
 		}
 	}
 
@@ -50,7 +56,9 @@ export class NamedIndex {
 	at(path: string, offset: number): IndexedNamed[] {
 		const file = normalizePath(path);
 		const project = this.model.projectOf(file);
-		if (!project) return [];
+		if (!project) {
+			return [];
+		}
 		return (this.files.get(file) ?? [])
 			.filter(
 				(d) =>
@@ -73,7 +81,9 @@ export class NamedIndex {
 		from: string,
 	): IndexedNamed[] {
 		const project = this.model.projectOf(normalizePath(from));
-		if (!project) return [];
+		if (!project) {
+			return [];
+		}
 		const own = project.namespace.toLowerCase();
 		const wanted =
 			namespace === undefined || namespace.toLowerCase() === "c"
@@ -105,10 +115,13 @@ export class NamedIndex {
 			const theirs = d.project.namespace.toLowerCase();
 			const same = theirs === own;
 			// Another namespace is reachable only for packaged, unprotected names.
-			if (!same && (theirs === "" || d.protected === true)) continue;
+			if (!same && (theirs === "" || d.protected === true)) {
+				continue;
+			}
 			const key = `${d.kind}\0${same ? "" : theirs}\0${d.name.toLowerCase()}`;
-			if (!seen.has(key) || d.project === project)
+			if (!seen.has(key) || d.project === project) {
 				seen.set(key, { ...d, namespace: same ? "" : d.project.namespace });
+			}
 		}
 		return [...seen.values()].sort((a, b) =>
 			a.file === b.file ? a.offset - b.offset : a.file < b.file ? -1 : 1,

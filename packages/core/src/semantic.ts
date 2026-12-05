@@ -105,9 +105,13 @@ export class SemanticWorkspace {
 	/** Returns true when generated declarations may have changed. */
 	update(path: string, text: string): boolean {
 		const file = normalizePath(path);
-		if (metadataKind(file) !== undefined) this.links.update(file, text);
+		if (metadataKind(file) !== undefined) {
+			this.links.update(file, text);
+		}
 		// Generated declarations include a module per definition.
-		if (this.named.update(file, text)) return true;
+		if (this.named.update(file, text)) {
+			return true;
+		}
 		if (isDescribeFile(file)) {
 			this.sobjects.update(file, text);
 			return true;
@@ -143,7 +147,9 @@ export class SemanticWorkspace {
 	/** Module a script's name refers to, at its import or at a use of its binding. */
 	moduleAt(path: string, text: string, offset: number): string | undefined {
 		const file = normalizePath(path);
-		if (!isLwcFile(file) || file.endsWith(".html")) return undefined;
+		if (!isLwcFile(file) || file.endsWith(".html")) {
+			return undefined;
+		}
 		return importAt(lwcImports(text), text, offset)?.module;
 	}
 
@@ -159,16 +165,22 @@ export class SemanticWorkspace {
 		readText: (file: string) => Promise<string | undefined>,
 	): Promise<string | undefined> {
 		const file = normalizePath(path);
-		if (!file.endsWith(".html")) return undefined;
+		if (!file.endsWith(".html")) {
+			return undefined;
+		}
 		const project = this.model.projectOf(file);
 		const symbols = this.symbolsAt(file, text, offset);
-		if (!project || symbols.length !== 1) return undefined;
+		if (!project || symbols.length !== 1) {
+			return undefined;
+		}
 		const [symbol] = symbols;
 		if (symbol.kind === "component") {
 			const module = [...this.lwc.components(project)].find(
 				([, script]) => script === symbol.file,
 			)?.[0];
-			if (!module) return undefined;
+			if (!module) {
+				return undefined;
+			}
 			const [namespace, name] = module.split("/");
 			const tag = `${namespace}-${name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}`;
 			const attributes = [
@@ -187,7 +199,9 @@ export class SemanticWorkspace {
 		if (symbol.kind === "api") {
 			const script = await readText(symbol.component);
 			const found = script && apiDeclaration(script, symbol.span.offset);
-			if (!found) return undefined;
+			if (!found) {
+				return undefined;
+			}
 			const code = `\`\`\`js\n${found.declaration}\n\`\`\``;
 			return found.documentation ? `${code}\n${found.documentation}` : code;
 		}
@@ -218,12 +232,16 @@ export class SemanticWorkspace {
 		const file = normalizePath(path);
 		const symbols = this.symbolsAt(file, text, offset);
 		const names = new Set(symbols.map(nameOf));
-		if (symbols.length === 0 || names.size > 1)
+		if (symbols.length === 0 || names.size > 1) {
 			return { references: [], undecided: [], complete: false };
+		}
 		const [symbol] = symbols;
-		if (symbol.kind === "named")
+		if (symbol.kind === "named") {
 			return this.namedReferences(symbols, file, text, readText);
-		if (symbol.kind === "api") return this.apiReferences(symbol);
+		}
+		if (symbol.kind === "api") {
+			return this.apiReferences(symbol);
+		}
 		const references: Reference[] = this.lwcUses(symbols).map((span) => ({
 			...span,
 			certain: true,
@@ -231,11 +249,13 @@ export class SemanticWorkspace {
 		}));
 		references.push(...this.linkUses(symbols));
 		const undecided: Span[] = [];
-		if (symbol.kind === "component")
+		if (symbol.kind === "component") {
 			return { references, undecided, complete: true };
+		}
 		// Apex names objects in too many ways (types, SOQL, describes) to list.
-		if (symbol.kind === "object")
+		if (symbol.kind === "object") {
 			return { references, undecided, complete: false };
+		}
 
 		const targets = new Set(symbols.map(keyOf));
 		const { relations, complete } = this.relations(symbols);
@@ -243,7 +263,9 @@ export class SemanticWorkspace {
 		const outside = this.outsideTypes(symbols);
 		for (const candidate of this.apex.filesMentioning(name)) {
 			const source = candidate === file ? text : await readText(candidate);
-			if (source === undefined) continue;
+			if (source === undefined) {
+				continue;
+			}
 			const resolver = this.resolver(candidate, source);
 			for (const { offset: at, token } of resolver.occurrences(name)) {
 				const span = { file: candidate, offset: at, length: name.length };
@@ -251,7 +273,9 @@ export class SemanticWorkspace {
 				const uses = resolved.references.flatMap((reference) =>
 					this.toSymbol(reference),
 				);
-				if (uses.some((use) => isDeclaration(use, candidate, at))) continue;
+				if (uses.some((use) => isDeclaration(use, candidate, at))) {
+					continue;
+				}
 				if (uses.length === 0) {
 					// A call through a platform interface that the class implements.
 					if (
@@ -268,17 +292,22 @@ export class SemanticWorkspace {
 					if (
 						resolved.references.length === 0 &&
 						resolver.isUndecided(token, symbol.kind === "type")
-					)
+					) {
 						undecided.push(span);
+					}
 					continue;
 				}
 				const related = uses.flatMap((use) => {
 					const key = keyOf(use);
-					if (targets.has(key)) return ["direct" as const];
+					if (targets.has(key)) {
+						return ["direct" as const];
+					}
 					const relation = relations.get(key);
 					return relation ? [relation] : [];
 				});
-				if (related.length === 0) continue;
+				if (related.length === 0) {
+					continue;
+				}
 				references.push({
 					...span,
 					certain: related.length === uses.length,
@@ -292,15 +321,18 @@ export class SemanticWorkspace {
 	/** Platform types through which an instance method may be called. */
 	private outsideTypes(symbols: ReadonlyArray<Symbol_>): ReadonlySet<string> {
 		const out = new Set<string>();
-		for (const symbol of symbols)
+		for (const symbol of symbols) {
 			if (
 				symbol.kind === "member" &&
 				symbol.member.kind === "method" &&
 				!symbol.member.modifiers.includes("static") &&
 				!symbol.member.modifiers.includes("private")
-			)
-				for (const type of this.apex.ancestors(symbol.owner).outside)
+			) {
+				for (const type of this.apex.ancestors(symbol.owner).outside) {
 					out.add(type);
+				}
+			}
+		}
 		return out;
 	}
 
@@ -312,15 +344,23 @@ export class SemanticWorkspace {
 		const relations = new Map<string, Relation>();
 		let complete = true;
 		for (const symbol of symbols) {
-			if (symbol.kind !== "member") continue;
+			if (symbol.kind !== "member") {
+				continue;
+			}
 			const family = this.apex.overrideFamily(symbol);
-			if (!family.complete) complete = false;
+			if (!family.complete) {
+				complete = false;
+			}
 			for (const { owner, member } of family.members) {
-				if (member === symbol.member) continue;
+				if (member === symbol.member) {
+					continue;
+				}
 				const below = this.apex.isSubtype(owner, symbol.owner) === true;
 				const above = this.apex.isSubtype(symbol.owner, owner) === true;
 				// Neither: a sibling that shares a base, whose calls never arrive here.
-				if (!below && !above) continue;
+				if (!below && !above) {
+					continue;
+				}
 				relations.set(
 					keyOf({ kind: "member", owner, member }),
 					above ? "mayDispatch" : "override",
@@ -352,7 +392,9 @@ export class SemanticWorkspace {
 	): Symbol_[] {
 		const property = propertyOfAttribute(attribute);
 		const component = this.lwc.components(project).get(module);
-		if (property === undefined || component === undefined) return [];
+		if (property === undefined || component === undefined) {
+			return [];
+		}
 		return (this.lwc.entry(component)?.api ?? [])
 			.filter((api) => api.name === property)
 			.map((api) => ({
@@ -376,14 +418,20 @@ export class SemanticWorkspace {
 		const components = this.componentsByProject();
 		for (const [file, tags] of this.lwc.templates()) {
 			const project = this.model.projectOf(file);
-			if (!project) continue;
+			if (!project) {
+				continue;
+			}
 			for (const tag of tags) {
-				if (components(project).get(tag.module) !== symbol.component) continue;
+				if (components(project).get(tag.module) !== symbol.component) {
+					continue;
+				}
 				for (const { name, offset } of tag.attributes) {
 					const span = { file, offset, length: name.length };
-					if (propertyOfAttribute(name) === symbol.name)
+					if (propertyOfAttribute(name) === symbol.name) {
 						references.push({ ...span, certain: true, relation: "direct" });
-					else if (name === "lwc:spread") undecided.push(span);
+					} else if (name === "lwc:spread") {
+						undecided.push(span);
+					}
 				}
 			}
 		}
@@ -412,11 +460,14 @@ export class SemanticWorkspace {
 			for (const use of this.links.usesOf(target)) {
 				const project = this.model.projectOf(use.file);
 				// Names without a prefix belong to the namespace they are written in.
-				if (project?.namespace !== owner?.namespace || !accepts(use.file))
+				if (project?.namespace !== owner?.namespace || !accepts(use.file)) {
 					continue;
+				}
 				const key = `${use.file}\0${use.offset}`;
 				const known = out.get(key);
-				if (known?.certain) continue;
+				if (known?.certain) {
+					continue;
+				}
 				out.set(key, {
 					file: use.file,
 					offset: use.offset,
@@ -434,8 +485,8 @@ export class SemanticWorkspace {
 				: [""];
 			if (symbol.kind === "component") {
 				const name = /\/lwc\/([^/]+)\//.exec(file)?.[1];
-				if (name)
-					for (const module of [`c/${name}`, `${project?.namespace}/${name}`])
+				if (name) {
+					for (const module of [`c/${name}`, `${project?.namespace}/${name}`]) {
 						add(
 							`component:${module}`,
 							project,
@@ -445,40 +496,50 @@ export class SemanticWorkspace {
 									this.model.projectOf(use) ?? project ?? NO_PROJECT,
 								).get(module.replace(/^[^/]+/, "c")) === file,
 						);
+					}
+				}
 			} else if (symbol.kind === "type") {
-				if (symbol.owner.type.outer === undefined)
-					for (const prefix of prefixes)
+				if (symbol.owner.type.outer === undefined) {
+					for (const prefix of prefixes) {
 						add(`class:${prefix}${symbol.owner.type.name}`, project);
+					}
+				}
 			} else if (symbol.kind === "member") {
 				const { owner, member } = symbol;
-				if (member.kind !== "method" || owner.type.outer !== undefined)
+				if (member.kind !== "method" || owner.type.outer !== undefined) {
 					continue;
+				}
 				add(`method:${owner.type.name}.${member.name}`, project);
 				const annotated = (pattern: RegExp) =>
 					member.annotations.some(({ name }) => pattern.test(name));
 				// A flow names the class, and a class has one invocable method.
-				if (annotated(/^invocablemethod$/i))
+				if (annotated(/^invocablemethod$/i)) {
 					add(`class:${owner.type.name}`, project, true, (use) =>
 						/\.flow(?:-meta\.xml)?$/.test(use),
 					);
-				if (annotated(/^auraenabled$/i))
+				}
+				if (annotated(/^auraenabled$/i)) {
 					add(`method:*.${member.name}`, project, false, (use) =>
 						this.auraController(use, owner.type.name),
 					);
+				}
 			} else if (symbol.kind === "field") {
 				const object =
 					/\/objects\/([^/]+)\//.exec(file)?.[1] ??
 					/([^/]+)\.cls$/.exec(file)?.[1];
-				for (const prefix of prefixes)
-					for (const objectPrefix of prefixes)
+				for (const prefix of prefixes) {
+					for (const objectPrefix of prefixes) {
 						add(
 							`field:${objectPrefix}${object}.${prefix}${symbol.name}`,
 							project,
 						);
+					}
+				}
 				add(`field:*.${symbol.name}`, project, false);
 			} else if (symbol.kind === "object") {
-				for (const prefix of prefixes)
+				for (const prefix of prefixes) {
 					add(`object:${prefix}${symbol.name}`, project);
+				}
 			}
 		}
 		return [...out.values()];
@@ -523,7 +584,9 @@ export class SemanticWorkspace {
 		const out = new Map<string, Reference>();
 		const add = (span: Span, certain: boolean) => {
 			const key = `${span.file}\0${span.offset}`;
-			if (out.get(key)?.certain) return;
+			if (out.get(key)?.certain) {
+				return;
+			}
 			out.set(key, { ...span, certain, relation: "direct" });
 		};
 		for (const use of this.lwc.uses((module, project) => {
@@ -558,10 +621,10 @@ export class SemanticWorkspace {
 			"c",
 			...definitions.map((d) => d.project.namespace.toLowerCase()),
 		]);
-		for (const namespace of namespaces)
+		for (const namespace of namespaces) {
 			for (const use of this.links.usesOf(
 				`${kind}:${namespace}.${name.toLowerCase()}`,
-			))
+			)) {
 				if (
 					means(
 						{
@@ -574,8 +637,11 @@ export class SemanticWorkspace {
 						},
 						use.file,
 					)
-				)
+				) {
 					add(use, use.certain);
+				}
+			}
+		}
 		const undecided: Span[] = [];
 		let complete = kind === "label" || kind === "channel";
 		if (kind === "label") {
@@ -584,21 +650,26 @@ export class SemanticWorkspace {
 				...this.apex.filesMentioning(name),
 				...this.apex.filesMentioning("Label"),
 			]) {
-				if (scanned.has(candidate) || !this.labelIsPlatform(candidate))
+				if (scanned.has(candidate) || !this.labelIsPlatform(candidate)) {
 					continue;
+				}
 				scanned.add(candidate);
 				const source = candidate === file ? text : await readText(candidate);
-				if (source === undefined) continue;
+				if (source === undefined) {
+					continue;
+				}
 				const { uses, dynamic } = labelUsesInApex(source);
-				for (const use of uses)
+				for (const use of uses) {
 					if (
 						use.name.toLowerCase() === name.toLowerCase() &&
 						means(use, candidate)
-					)
+					) {
 						add(
 							{ file: candidate, offset: use.offset, length: use.length },
 							use.certain,
 						);
+					}
+				}
 				for (const at of dynamic) {
 					undecided.push({
 						file: candidate,
@@ -630,24 +701,36 @@ export class SemanticWorkspace {
 			index.update(file, text);
 			return index.at(file, offset).map(namedSymbol);
 		}
-		if (isDescribeFile(file)) return this.fieldSymbolsIn(file, offset);
+		if (isDescribeFile(file)) {
+			return this.fieldSymbolsIn(file, offset);
+		}
 		if (isApexFile(file)) {
 			const query = soqlAt(text, offset);
-			if (query) return this.soqlSymbols(query, file);
+			if (query) {
+				return this.soqlSymbols(query, file);
+			}
 			const found = this.resolver(file, text)
 				.at(offset)
 				.references.flatMap((reference) => this.toSymbol(reference));
-			if (found.length > 0 || !this.labelIsPlatform(file)) return found;
+			if (found.length > 0 || !this.labelIsPlatform(file)) {
+				return found;
+			}
 			const use = labelUsesInApex(text).uses.find((u) => covers(u, offset));
 			return use ? this.namedOf(use, file) : [];
 		}
 		const project = this.model.projectOf(file);
-		if (!project) return [];
+		if (!project) {
+			return [];
+		}
 		const named = namedUsesInMarkup(text).find((u) => covers(u, offset));
 		// A formula of a field names labels too.
-		if (named) return this.namedOf(named, file);
+		if (named) {
+			return this.namedOf(named, file);
+		}
 		const linked = this.linkSymbols(file, text, offset, project);
-		if (linked) return linked;
+		if (linked) {
+			return linked;
+		}
 		const objectName = /\/objects\/([^/]+)\/\1\.object(?:-meta\.xml)?$/.exec(
 			file,
 		)?.[1];
@@ -657,7 +740,9 @@ export class SemanticWorkspace {
 				? [{ kind: "object", file, name: view.name }]
 				: [];
 		}
-		if (isSObjectFile(file)) return this.fieldSymbolsIn(file, offset);
+		if (isSObjectFile(file)) {
+			return this.fieldSymbolsIn(file, offset);
+		}
 		if (!isLwcFile(file)) {
 			// A module name in a string, as Jest tests mock them.
 			const quoted = moduleStringAt(text, offset);
@@ -670,13 +755,17 @@ export class SemanticWorkspace {
 		const within = (at: { offset: number }, length: number) =>
 			at.offset <= offset && offset <= at.offset + length;
 		for (const tag of tags) {
-			if (within(tag, tag.length)) return this.module(tag.module, project);
-			for (const attribute of tag.attributes)
-				if (within(attribute, attribute.name.length))
+			if (within(tag, tag.length)) {
+				return this.module(tag.module, project);
+			}
+			for (const attribute of tag.attributes) {
+				if (within(attribute, attribute.name.length)) {
 					return this.apiOf(tag.module, attribute.name, project);
+				}
+			}
 		}
 		const api = index.entry(file)?.api.find((a) => within(a, a.length));
-		if (api)
+		if (api) {
 			return [
 				{
 					kind: "api",
@@ -685,6 +774,7 @@ export class SemanticWorkspace {
 					component: file,
 				},
 			];
+		}
 		const found = importAt(imports, text, offset);
 		return found ? this.module(found.module, project) : [];
 	}
@@ -701,11 +791,15 @@ export class SemanticWorkspace {
 		offset: number,
 		project: SalesforceProject,
 	): Symbol_[] | undefined {
-		if (metadataKind(file) === undefined) return undefined;
+		if (metadataKind(file) === undefined) {
+			return undefined;
+		}
 		const link = metadataLinks(file, text).find(
 			(l) => l.certain && l.offset <= offset && offset <= l.offset + l.length,
 		);
-		if (!link) return undefined;
+		if (!link) {
+			return undefined;
+		}
 		const colon = link.target.indexOf(":");
 		const kind = link.target.slice(0, colon);
 		const name = link.target.slice(colon + 1);
@@ -733,13 +827,17 @@ export class SemanticWorkspace {
 			case "field": {
 				const separator = name.indexOf(".");
 				const object = name.slice(0, separator);
-				if (object === "*") return [];
+				if (object === "*") {
+					return [];
+				}
 				const found = this.sobjects.field(
 					object,
 					name.slice(separator + 1),
 					file,
 				);
-				if (!found) return [];
+				if (!found) {
+					return [];
+				}
 				// Names without a prefix belong to the namespace they are written in,
 				// as for the uses of a field.
 				const owner = this.model.projectOf(found.file)?.namespace ?? "";
@@ -751,7 +849,9 @@ export class SemanticWorkspace {
 			}
 			case "object": {
 				const view = this.sobjects.object(name, file);
-				if (!view?.file) return [];
+				if (!view?.file) {
+					return [];
+				}
 				const owner = this.model.projectOf(view.file)?.namespace ?? "";
 				const prefixed =
 					owner !== "" && name.startsWith(`${owner.toLowerCase()}__`);
@@ -761,11 +861,17 @@ export class SemanticWorkspace {
 			}
 			case "component": {
 				const [namespace, component] = name.split("/");
-				if (namespace !== "c" && namespace !== project.namespace.toLowerCase())
+				if (
+					namespace !== "c" &&
+					namespace !== project.namespace.toLowerCase()
+				) {
 					return [];
-				for (const [module, target] of this.lwc.components(project))
-					if (module.toLowerCase() === `c/${component}`)
+				}
+				for (const [module, target] of this.lwc.components(project)) {
+					if (module.toLowerCase() === `c/${component}`) {
 						return [{ kind: "component", file: target }];
+					}
+				}
 				return [];
 			}
 			default:
@@ -784,12 +890,14 @@ export class SemanticWorkspace {
 				: [];
 		}
 		const named = namedModule(module);
-		if (named)
+		if (named) {
 			return this.named
 				.resolve(named.kind, named.namespace, named.name, `${project.root}/_`)
 				.map(namedSymbol);
-		if (module.startsWith(SCHEMA_MODULE))
+		}
+		if (module.startsWith(SCHEMA_MODULE)) {
 			return this.schema(module.slice(SCHEMA_MODULE.length), project);
+		}
 		const file = this.lwc.components(project).get(module);
 		return file ? [{ kind: "component", file }] : [];
 	}
@@ -807,8 +915,12 @@ export class SemanticWorkspace {
 		let current = object;
 		for (const [i, name] of fields.entries()) {
 			const field = this.sobjects.field(current, name, from);
-			if (!field) return [];
-			if (i === fields.length - 1) return [fieldSymbol(field)];
+			if (!field) {
+				return [];
+			}
+			if (i === fields.length - 1) {
+				return [fieldSymbol(field)];
+			}
 			current = this.sobjects.target(field, from);
 		}
 		return [];
@@ -819,7 +931,9 @@ export class SemanticWorkspace {
 	 * a child subquery, the relationship's lookup and the child's fields.
 	 */
 	private soqlSymbols(place: SoqlPlace, file: string): Symbol_[] {
-		if (place.kind === "other") return [];
+		if (place.kind === "other") {
+			return [];
+		}
 		if (place.kind === "object") {
 			const view = this.sobjects.object(place.object, file);
 			return view?.file
@@ -850,13 +964,19 @@ export class SemanticWorkspace {
 				place.object,
 				file,
 			);
-			if (!child) return undefined;
+			if (!child) {
+				return undefined;
+			}
 			current = child.object;
 		}
 		for (const [i, name] of place.path.entries()) {
 			const field = this.sobjects.field(current, name, file);
-			if (!field) return undefined;
-			if (i === place.segment) return { object: current, field };
+			if (!field) {
+				return undefined;
+			}
+			if (i === place.segment) {
+				return { object: current, field };
+			}
 			current = this.sobjects.target(field, file);
 		}
 		return undefined;
@@ -869,10 +989,14 @@ export class SemanticWorkspace {
 	 */
 	apexHover(path: string, text: string, offset: number): string | undefined {
 		const file = normalizePath(path);
-		if (!isApexFile(file)) return undefined;
+		if (!isApexFile(file)) {
+			return undefined;
+		}
 		const place = soqlAt(text, offset);
 		if (place) {
-			if (place.kind === "other") return undefined;
+			if (place.kind === "other") {
+				return undefined;
+			}
 			if (place.kind === "object") {
 				const view = this.sobjects.object(place.object, file);
 				return view?.file ? `\`${view.name}\`: object` : undefined;
@@ -898,8 +1022,9 @@ export class SemanticWorkspace {
 			symbols.length !== 1 ||
 			symbol.kind !== "named" ||
 			symbol.definition.kind !== "label"
-		)
+		) {
 			return undefined;
+		}
 		const code = `\`\`\`apex\nString Label.${symbol.definition.name}\n\`\`\``;
 		const { value } = symbol.definition;
 		return value === undefined ? code : `${code}\n${value}`;
@@ -951,7 +1076,7 @@ export class SemanticWorkspace {
 		if (symbol.kind === "member" && symbol.member.kind === "method") {
 			const keys = new Set(symbols.map(keyOf));
 			const modules = new Map<SalesforceProject, Set<string>>();
-			for (const project of this.model.projects)
+			for (const project of this.model.projects) {
 				modules.set(
 					project,
 					new Set(
@@ -962,12 +1087,15 @@ export class SemanticWorkspace {
 							.map(({ module }) => module.toLowerCase()),
 					),
 				);
+			}
 			return this.lwc.uses(
 				(module, project) =>
 					modules.get(project)?.has(module.toLowerCase()) === true,
 			);
 		}
-		if (symbol.kind !== "field" && symbol.kind !== "object") return [];
+		if (symbol.kind !== "field" && symbol.kind !== "object") {
+			return [];
+		}
 		return this.lwc.uses(
 			(module, project) =>
 				module.startsWith(SCHEMA_MODULE) &&
@@ -1030,9 +1158,15 @@ function spanOf(symbol: Symbol_): Span {
 }
 
 const nameOf = (symbol: Symbol_): string => {
-	if (symbol.kind === "type") return symbol.owner.type.name;
-	if (symbol.kind === "member") return symbol.member.name;
-	if (symbol.kind === "named") return symbol.definition.name;
+	if (symbol.kind === "type") {
+		return symbol.owner.type.name;
+	}
+	if (symbol.kind === "member") {
+		return symbol.member.name;
+	}
+	if (symbol.kind === "named") {
+		return symbol.definition.name;
+	}
 	return symbol.kind === "field" ||
 		symbol.kind === "api" ||
 		symbol.kind === "object"
@@ -1056,12 +1190,16 @@ function importAt(
 	text: string,
 	offset: number,
 ): LwcImport | undefined {
-	for (const item of imports)
-		if (item.offset <= offset && offset <= item.offset + item.module.length)
+	for (const item of imports) {
+		if (item.offset <= offset && offset <= item.offset + item.module.length) {
 			return item;
+		}
+	}
 	// `object.load` is a property that merely shares the binding's name.
 	const before = text.slice(Math.max(0, offset - 100), offset);
-	if (/\.\s*[\w$]*$/.test(before)) return undefined;
+	if (/\.\s*[\w$]*$/.test(before)) {
+		return undefined;
+	}
 	const word = wordAt(text, offset);
 	return imports.find((item) => item.local === word);
 }
@@ -1073,7 +1211,9 @@ function moduleStringAt(text: string, offset: number): string | undefined {
 		.slice(start, offset + 200)
 		.matchAll(/(["'])((?:@salesforce|c)\/[^"'\n]+)\1/g)) {
 		const from = start + m.index + 1;
-		if (from <= offset && offset <= from + m[2].length) return m[2];
+		if (from <= offset && offset <= from + m[2].length) {
+			return m[2];
+		}
 	}
 	return undefined;
 }

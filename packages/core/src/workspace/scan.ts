@@ -35,12 +35,15 @@ const isJestFolder = (path: string) => /\/lwc\/[^/]+\/__tests__$/.test(path);
 /** True when a change to `file` can affect the index. Used to filter watchers. */
 export function isRelevantPath(root: string, file: string): boolean {
 	const path = normalizePath(file);
-	if (isDescribeFile(path)) return path.startsWith(`${normalizePath(root)}/`);
+	if (isDescribeFile(path)) {
+		return path.startsWith(`${normalizePath(root)}/`);
+	}
 	const relative = path.slice(normalizePath(root).length + 1);
 	const parts = relative.split("/");
 	const name = parts.pop() ?? "";
-	if (parts.some(isSkippedDirectory) && metadataKind(path) !== "jest")
+	if (parts.some(isSkippedDirectory) && metadataKind(path) !== "jest") {
 		return false;
+	}
 	return (
 		name === "sfdx-project.json" ||
 		isApexFile(name) ||
@@ -79,17 +82,26 @@ export async function scanWorkspace(
 		for (const entry of entries) {
 			const path = `${directory}/${entry.name}`;
 			if (entry.isDirectory()) {
-				if (!isSkippedDirectory(entry.name) || isJestFolder(path))
+				if (!isSkippedDirectory(entry.name) || isJestFolder(path)) {
 					children.push(path);
+				}
 				continue;
 			}
-			if (!entry.isFile()) continue;
-			if (metadataKind(path) !== undefined || namedKindOf(path) !== undefined)
+			if (!entry.isFile()) {
+				continue;
+			}
+			if (metadataKind(path) !== undefined || namedKindOf(path) !== undefined) {
 				linkFiles.push(path);
-			if (entry.name === "sfdx-project.json") manifests.push(path);
-			else if (isApexFile(entry.name)) apexFiles.push(path);
-			else if (isLwcFile(path)) lwcFiles.push(path);
-			else if (isSObjectFile(path)) sobjectFiles.push(path);
+			}
+			if (entry.name === "sfdx-project.json") {
+				manifests.push(path);
+			} else if (isApexFile(entry.name)) {
+				apexFiles.push(path);
+			} else if (isLwcFile(path)) {
+				lwcFiles.push(path);
+			} else if (isSObjectFile(path)) {
+				sobjectFiles.push(path);
+			}
 		}
 		return children;
 	};
@@ -97,7 +109,9 @@ export async function scanWorkspace(
 	while (pending.length > 0) {
 		const batch: string[] = [];
 		for (const directory of pending.splice(0, concurrency)) {
-			if (seen.has(directory)) continue;
+			if (seen.has(directory)) {
+				continue;
+			}
 			seen.add(directory);
 			batch.push(directory);
 		}
@@ -111,13 +125,17 @@ export async function scanWorkspace(
 			projects.push(parseProject(manifest, await readFile(manifest, "utf8")));
 		} catch {}
 	}
-	for (const { root } of projects)
+	for (const { root } of projects) {
 		for (const kind of ["standardObjects", "customObjects"]) {
 			const folder = `${root}/.sfdx/tools/sobjects/${kind}`;
 			const names = await readdir(folder).catch(() => [] as string[]);
-			for (const name of names)
-				if (name.endsWith(".cls")) sobjectFiles.push(`${folder}/${name}`);
+			for (const name of names) {
+				if (name.endsWith(".cls")) {
+					sobjectFiles.push(`${folder}/${name}`);
+				}
+			}
 		}
+	}
 	return {
 		model: new WorkspaceModel(projects),
 		apexFiles: apexFiles.sort(),

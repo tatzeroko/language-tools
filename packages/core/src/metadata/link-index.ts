@@ -26,7 +26,9 @@ export class LinkIndex {
 	*paths(): Generator<string> {
 		for (const id of this.targetsOf.keys()) {
 			const file = this.files[id];
-			if (file !== undefined) yield file;
+			if (file !== undefined) {
+				yield file;
+			}
 		}
 	}
 
@@ -43,8 +45,11 @@ export class LinkIndex {
 		for (const { target, offset, length, certain } of links) {
 			const list = this.uses.get(target);
 			const entry = [id, offset, length * 2 + (certain ? 1 : 0)];
-			if (list) list.push(...entry);
-			else this.uses.set(target, entry);
+			if (list) {
+				list.push(...entry);
+			} else {
+				this.uses.set(target, entry);
+			}
 		}
 		this.targetsOf.set(id, new Set(links.map(({ target }) => target)));
 	}
@@ -52,15 +57,23 @@ export class LinkIndex {
 	remove(path: string): boolean {
 		const id = this.fileIds.get(normalizePath(path));
 		const targets = id === undefined ? undefined : this.targetsOf.get(id);
-		if (id === undefined || !targets) return false;
+		if (id === undefined || !targets) {
+			return false;
+		}
 		this.targetsOf.delete(id);
 		for (const target of targets) {
 			const list = this.uses.get(target) ?? [];
 			const rest: number[] = [];
-			for (let i = 0; i < list.length; i += 3)
-				if (list[i] !== id) rest.push(list[i], list[i + 1], list[i + 2]);
-			if (rest.length > 0) this.uses.set(target, rest);
-			else this.uses.delete(target);
+			for (let i = 0; i < list.length; i += 3) {
+				if (list[i] !== id) {
+					rest.push(list[i], list[i + 1], list[i + 2]);
+				}
+			}
+			if (rest.length > 0) {
+				this.uses.set(target, rest);
+			} else {
+				this.uses.delete(target);
+			}
 		}
 		return true;
 	}
@@ -70,7 +83,9 @@ export class LinkIndex {
 		const out: LinkUse[] = [];
 		for (let i = 0; i < list.length; i += 3) {
 			const file = this.files[list[i]];
-			if (file === undefined) continue;
+			if (file === undefined) {
+				continue;
+			}
 			out.push({
 				file,
 				offset: list[i + 1],

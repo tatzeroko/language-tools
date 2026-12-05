@@ -113,11 +113,16 @@ export function platformMember(
 	const type = key(receiver);
 	const member = name.toLowerCase();
 	const known = isCall !== PROPERTIES.has(member);
-	if (!known) return undefined;
+	if (!known) {
+		return undefined;
+	}
 	const own = TABLE.get(type)?.get(member);
-	if (own) return own;
-	if (isSObject || isSObjectName(type))
+	if (own) {
+		return own;
+	}
+	if (isSObject || isSObjectName(type)) {
 		return TABLE.get("sobject")?.get(member);
+	}
 	return /^\w*exception$/.test(type)
 		? TABLE.get("exception")?.get(member)
 		: undefined;

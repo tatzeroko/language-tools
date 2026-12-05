@@ -58,7 +58,9 @@ export function lwcTags(html: string): LwcTag[] {
 	);
 	for (const match of text.matchAll(/<([a-z][a-z0-9]*)-([a-z][\w-]*)/g)) {
 		const [, namespace, name] = match;
-		if (namespace === "lightning") continue;
+		if (namespace === "lightning") {
+			continue;
+		}
 		out.push({
 			module: `${namespace}/${name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())}`,
 			offset: match.index + 1,
@@ -83,8 +85,12 @@ function attributesFrom(text: string, from: number): LwcAttribute[] {
 		m !== null && m[0] !== "";
 		m = pattern.exec(text)
 	) {
-		if (m[1]) out.push({ name: m[1], offset: m.index + m[0].indexOf(m[1]) });
-		if (pattern.lastIndex >= text.length) break;
+		if (m[1]) {
+			out.push({ name: m[1], offset: m.index + m[0].indexOf(m[1]) });
+		}
+		if (pattern.lastIndex >= text.length) {
+			break;
+		}
 	}
 	return out;
 }
@@ -100,8 +106,9 @@ export const propertyOfAttribute = (name: string): string | undefined => {
 	if (
 		!/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/.test(name) ||
 		NOT_A_PROPERTY.test(name)
-	)
+	) {
 		return undefined;
+	}
 	return (
 		SPECIAL_PROPERTIES.get(name) ??
 		name.replace(/-([a-z0-9])/g, (_, c: string) => c.toUpperCase())
@@ -229,13 +236,18 @@ function blankStrings(text: string): string {
 		}
 		let j = i + 1;
 		while (j < text.length && text[j] !== quote) {
-			if (text[j] === "\\") j++;
-			else if (text[j] === "\n" && quote !== "`") break;
+			if (text[j] === "\\") {
+				j++;
+			} else if (text[j] === "\n" && quote !== "`") {
+				break;
+			}
 			j++;
 		}
 		const end = Math.min(j, text.length);
 		out += quote + text.slice(i + 1, end).replace(/[^\n]/g, " ");
-		if (j < text.length && text[j] === quote) out += quote;
+		if (j < text.length && text[j] === quote) {
+			out += quote;
+		}
 		i = j < text.length && text[j] === quote ? j + 1 : end;
 	}
 	return out;
@@ -255,8 +267,11 @@ function blankComments(text: string): string {
 		if (c === '"' || c === "'" || c === "`") {
 			i++;
 			while (i < text.length && text[i] !== c) {
-				if (text[i] === "\\") i++;
-				else if (text[i] === "\n" && c !== "`") break;
+				if (text[i] === "\\") {
+					i++;
+				} else if (text[i] === "\n" && c !== "`") {
+					break;
+				}
 				i++;
 			}
 			i++;
@@ -268,7 +283,9 @@ function blankComments(text: string): string {
 			blank(end < 0 ? text.length : end + 2);
 		} else if (c === "/") {
 			i = skipRegex(text, i);
-		} else i++;
+		} else {
+			i++;
+		}
 	}
 	return out + text.slice(from);
 }
@@ -278,16 +295,24 @@ function skipRegex(text: string, at: number): number {
 	const before = text.slice(Math.max(0, at - 80), at).trimEnd();
 	if (
 		!/(?:[=(,:;!&|?{}[\n+*%~^<>-]|\breturn|\btypeof|^)$/.test(before.slice(-8))
-	)
+	) {
 		return at + 1;
+	}
 	let inClass = false;
 	for (let i = at + 1; i < text.length; i++) {
 		const c = text[i];
-		if (c === "\n") return at + 1;
-		if (c === "\\") i++;
-		else if (c === "[") inClass = true;
-		else if (c === "]") inClass = false;
-		else if (c === "/" && !inClass) return i + 1;
+		if (c === "\n") {
+			return at + 1;
+		}
+		if (c === "\\") {
+			i++;
+		} else if (c === "[") {
+			inClass = true;
+		} else if (c === "]") {
+			inClass = false;
+		} else if (c === "/" && !inClass) {
+			return i + 1;
+		}
 	}
 	return at + 1;
 }

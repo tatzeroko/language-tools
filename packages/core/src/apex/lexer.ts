@@ -62,7 +62,9 @@ export function tokenize(text: string): Tokens {
 			const from = i++;
 			while (i < length) {
 				const d = text.charCodeAt(i);
-				if (!isIdentStart(d) && !isDigit(d)) break;
+				if (!isIdentStart(d) && !isDigit(d)) {
+					break;
+				}
 				i++;
 			}
 			push(Kind.Ident, from, i);
@@ -92,14 +94,20 @@ export function tokenize(text: string): Tokens {
 				i++;
 				while (i < length) {
 					const d = text.charCodeAt(i);
-					if (d === 92) i += 2;
-					else if (d === 39) {
+					if (d === 92) {
+						i += 2;
+					} else if (d === 39) {
 						i++;
 						break;
-					} else if (d === 10) break;
-					else i++;
+					} else if (d === 10) {
+						break;
+					} else {
+						i++;
+					}
 				}
-				if (i > length) i = length;
+				if (i > length) {
+					i = length;
+				}
 			}
 			push(Kind.String, from, i);
 			continue;
@@ -108,9 +116,13 @@ export function tokenize(text: string): Tokens {
 			const from = i++;
 			while (i < length) {
 				const d = text.charCodeAt(i);
-				if (isDigit(d) || isIdentStart(d)) i++;
-				else if (d === 46 && isDigit(text.charCodeAt(i + 1))) i++;
-				else break;
+				if (isDigit(d) || isIdentStart(d)) {
+					i++;
+				} else if (d === 46 && isDigit(text.charCodeAt(i + 1))) {
+					i++;
+				} else {
+					break;
+				}
 			}
 			push(Kind.Number, from, i);
 			continue;

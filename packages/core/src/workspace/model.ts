@@ -58,7 +58,9 @@ export function parseProject(
 	const entries = Array.isArray(data.packageDirectories)
 		? data.packageDirectories
 		: [];
-	if (entries.length === 0) problems.push("No packageDirectories");
+	if (entries.length === 0) {
+		problems.push("No packageDirectories");
+	}
 	for (const entry of entries) {
 		if (!isRecord(entry) || typeof entry.path !== "string") {
 			problems.push("packageDirectories entry without a path");
@@ -107,15 +109,19 @@ function packageAliases(
 	problems: string[],
 ): Map<string, string> {
 	const aliases = new Map<string, string>();
-	if (value === undefined) return aliases;
+	if (value === undefined) {
+		return aliases;
+	}
 	if (!isRecord(value)) {
 		problems.push("packageAliases is not an object");
 		return aliases;
 	}
 	for (const [alias, id] of Object.entries(value)) {
-		if (typeof id === "string" && PACKAGE_ID.test(id))
+		if (typeof id === "string" && PACKAGE_ID.test(id)) {
 			aliases.set(alias, id.slice(0, 15));
-		else problems.push(`packageAliases ${alias} is not a package ID`);
+		} else {
+			problems.push(`packageAliases ${alias} is not a package ID`);
+		}
 	}
 	return aliases;
 }
@@ -125,7 +131,9 @@ function dependencyRef(
 	aliases: ReadonlyMap<string, string>,
 ): PackageDependencyRef {
 	const aliased = aliases.get(written);
-	if (aliased !== undefined) return { name: nameOf(written), id: aliased };
+	if (aliased !== undefined) {
+		return { name: nameOf(written), id: aliased };
+	}
 	if (PACKAGE_ID.test(written)) {
 		const id = written.slice(0, 15);
 		// The alias that names this ID tells which package it is.
@@ -139,11 +147,17 @@ function resolveBeneath(root: string, relative: string): string | undefined {
 	const out = root.split("/");
 	const depth = out.length;
 	for (const part of relative.replace(/\\/g, "/").split("/")) {
-		if (part === "" || part === ".") continue;
+		if (part === "" || part === ".") {
+			continue;
+		}
 		if (part === "..") {
-			if (out.length <= depth) return undefined;
+			if (out.length <= depth) {
+				return undefined;
+			}
 			out.pop();
-		} else out.push(part);
+		} else {
+			out.push(part);
+		}
 	}
 	return out.join("/");
 }
@@ -175,14 +189,20 @@ export class WorkspaceModel {
 		const path = normalizePath(file);
 		let best: SourceUnit | undefined;
 		for (const unit of this.projectOf(path)?.units ?? []) {
-			if (!isInside(path, unit.root)) continue;
-			if (!best || unit.root.length > best.root.length) best = unit;
+			if (!isInside(path, unit.root)) {
+				continue;
+			}
+			if (!best || unit.root.length > best.root.length) {
+				best = unit;
+			}
 		}
 		return best;
 	}
 
 	visibility(from: SourceUnit, to: SourceUnit): Visibility {
-		if (from === to) return "own";
+		if (from === to) {
+			return "own";
+		}
 		const name = to.packageName;
 		const declared =
 			name !== undefined &&
@@ -193,7 +213,9 @@ export class WorkspaceModel {
 			);
 		if (from.project === to.project) {
 			// Unpackaged source sees everything; a package sees what it declares.
-			if (from.packageName === undefined) return "own";
+			if (from.packageName === undefined) {
+				return "own";
+			}
 			return declared ? "declared" : "undeclared";
 		}
 		return declared ? "declared" : "undeclared";

@@ -166,9 +166,11 @@ export class FileResolver {
 	*occurrences(name: string): Generator<{ offset: number; token: number }> {
 		const wanted = name.toLowerCase();
 		const { count, start, end } = this.tokens;
-		for (let i = 0; i < count; i++)
-			if (end[i] - start[i] === wanted.length && this.word(i) === wanted)
+		for (let i = 0; i < count; i++) {
+			if (end[i] - start[i] === wanted.length && this.word(i) === wanted) {
 				yield { offset: start[i], token: i };
+			}
+		}
 	}
 
 	/**
@@ -177,9 +179,12 @@ export class FileResolver {
 	 */
 	isUndecided(token: number, isType: boolean): boolean {
 		const afterDot = this.kind(token - 1) === DOT;
-		if (isType)
+		if (isType) {
 			return !afterDot || this.evaluate(this.beforeDot(token)) === undefined;
-		if (afterDot) return this.evaluate(this.beforeDot(token)) === undefined;
+		}
+		if (afterDot) {
+			return this.evaluate(this.beforeDot(token)) === undefined;
+		}
 		// A bare name belongs to an enclosing type, so only its gaps matter.
 		return this.enclosingTypes(this.tokens.start[token]).some((type) => {
 			const entry = this.types.find((candidate) => candidate.type === type);
@@ -189,8 +194,11 @@ export class FileResolver {
 
 	/** Tokens preceded by a dot: the member accesses of the file. */
 	*memberAccesses(): Generator<number> {
-		for (let i = 1; i < this.tokens.count; i++)
-			if (this.kind(i) === Kind.Ident && this.kind(i - 1) === DOT) yield i;
+		for (let i = 1; i < this.tokens.count; i++) {
+			if (this.kind(i) === Kind.Ident && this.kind(i - 1) === DOT) {
+				yield i;
+			}
+		}
 	}
 
 	offsetOf(token: number): number {
@@ -222,7 +230,9 @@ export class FileResolver {
 			const k = this.kind(at);
 			if (k === RPAREN || k === RBRACKET || k === RBRACE) {
 				const open = this.pairs[at];
-				if (open < 0) return -1;
+				if (open < 0) {
+					return -1;
+				}
 				at = open;
 				const before = this.kind(at - 1);
 				if (before === RPAREN || before === RBRACKET) {
@@ -232,18 +242,24 @@ export class FileResolver {
 				if (before === GT) {
 					let depth = 0;
 					for (at--; at >= 0; at--) {
-						if (this.kind(at) === GT) depth++;
-						else if (this.kind(at) === LT && --depth === 0) break;
+						if (this.kind(at) === GT) {
+							depth++;
+						} else if (this.kind(at) === LT && --depth === 0) {
+							break;
+						}
 					}
 					at--;
 				} else if (
 					before === Kind.Ident &&
 					!KEYWORDS_BEFORE_PAREN.has(this.word(at - 1))
-				)
+				) {
 					at--;
-				else return at;
-			} else if (k !== Kind.Ident && k !== Kind.String && k !== Kind.Number)
+				} else {
+					return at;
+				}
+			} else if (k !== Kind.Ident && k !== Kind.String && k !== Kind.Number) {
 				return -1;
+			}
 			if (this.kind(at - 1) === DOT) {
 				at = this.beforeDot(at);
 				continue;
@@ -253,9 +269,13 @@ export class FileResolver {
 	}
 
 	resolveToken(token: number): ReferenceResult {
-		if (this.kind(token) !== Kind.Ident) return NOTHING;
+		if (this.kind(token) !== Kind.Ident) {
+			return NOTHING;
+		}
 		const declared = this.declarationAt(this.tokens.start[token]);
-		if (declared) return { references: [declared] };
+		if (declared) {
+			return { references: [declared] };
+		}
 		return this.kind(token - 1) === DOT
 			? this.resolveAfterDot(token)
 			: this.resolveBare(token);
@@ -279,11 +299,12 @@ export class FileResolver {
 				`${receiver.use.type}.${name}`,
 				receiver.use.file,
 			);
-			if (inner.length > 0 && this.kind(token + 1) !== LPAREN)
+			if (inner.length > 0 && this.kind(token + 1) !== LPAREN) {
 				return {
 					references: inner.map((target) => ({ kind: "type", target })),
 					receiver: receiver.use,
 				};
+			}
 		}
 		return this.memberReferences(receiver.use, name, this.arguments(token));
 	}
@@ -299,7 +320,9 @@ export class FileResolver {
 					name,
 					this.arguments(token),
 				);
-				if (found.references.length > 0) return found;
+				if (found.references.length > 0) {
+					return found;
+				}
 			}
 			return NOTHING;
 		}
@@ -319,7 +342,7 @@ export class FileResolver {
 			// A type is read before a variable of the same name: Apex names are
 			// case-insensitive, so `Svc svc` declares `svc` of type `Svc`.
 			const variable = isTypePosition ? undefined : this.variable(name, token);
-			if (variable)
+			if (variable) {
 				return {
 					references: [
 						{
@@ -329,15 +352,19 @@ export class FileResolver {
 						},
 					],
 				};
-			if (!isTypePosition)
+			}
+			if (!isTypePosition) {
 				for (const type of this.enclosingTypes(this.tokens.start[token])) {
 					const found = this.memberReferences(
 						{ type: qualifiedName(type), file: this.file },
 						name,
 						undefined,
 					);
-					if (found.references.length > 0) return found;
+					if (found.references.length > 0) {
+						return found;
+					}
 				}
+			}
 		}
 		return this.typeReference(name);
 	}
@@ -347,7 +374,9 @@ export class FileResolver {
 		for (let i = token - 1; i >= 0 && i > token - 40; i--) {
 			const k = this.kind(i);
 			if (k === LT && this.kind(i - 1) === Kind.Ident) {
-				if (this.typeEnd(i - 1) > token) return true;
+				if (this.typeEnd(i - 1) > token) {
+					return true;
+				}
 			} else if (
 				k !== Kind.Ident &&
 				k !== DOT &&
@@ -356,18 +385,22 @@ export class FileResolver {
 				k !== GT &&
 				k !== LBRACKET &&
 				k !== RBRACKET
-			)
+			) {
 				return false;
+			}
 		}
 		return false;
 	}
 
 	/** `(Name) operand`. */
 	private isCastType(token: number): boolean {
-		if (this.kind(token - 1) !== LPAREN || this.kind(token + 1) !== RPAREN)
+		if (this.kind(token - 1) !== LPAREN || this.kind(token + 1) !== RPAREN) {
 			return false;
+		}
 		// `if (name) operand` has the same shape.
-		if (this.kind(token - 2) === Kind.Ident) return false;
+		if (this.kind(token - 2) === Kind.Ident) {
+			return false;
+		}
 		const operand = this.kind(token + 2);
 		return (
 			operand === Kind.Ident ||
@@ -454,26 +487,38 @@ export class FileResolver {
 		argument: TypeUse | undefined,
 		parameter: TypeUse,
 	): "exact" | "maybe" | "no" {
-		if (!argument) return "maybe";
+		if (!argument) {
+			return "maybe";
+		}
 		const a = this.index.canonicalType(argument.type, argument.file);
 		const p = this.index.canonicalType(parameter.type, parameter.file);
-		if (a === p) return "exact";
+		if (a === p) {
+			return "exact";
+		}
 		const left = this.classify(argument);
 		const right = this.classify(parameter);
-		if (!left || !right) return "maybe";
+		if (!left || !right) {
+			return "maybe";
+		}
 		// A workspace class may extend or implement the platform's.
 		const mixed = [left.kind, right.kind];
-		if (mixed.includes("platform") && mixed.includes("workspace"))
+		if (mixed.includes("platform") && mixed.includes("workspace")) {
 			return "maybe";
-		if (left.kind !== right.kind) return "no";
-		if (left.kind === "workspace" && right.kind === "workspace")
+		}
+		if (left.kind !== right.kind) {
+			return "no";
+		}
+		if (left.kind === "workspace" && right.kind === "workspace") {
 			return this.index.isSubtype(left.type, right.type) === false
 				? "no"
 				: "maybe";
-		if (left.kind === "primitive" && right.kind === "primitive")
+		}
+		if (left.kind === "primitive" && right.kind === "primitive") {
 			return left.group === right.group ? "maybe" : "no";
-		if (left.kind === "collection" && right.kind === "collection")
+		}
+		if (left.kind === "collection" && right.kind === "collection") {
 			return left.group === right.group ? "maybe" : "no";
+		}
 		return "maybe";
 	}
 
@@ -481,13 +526,20 @@ export class FileResolver {
 	private classify(use: TypeUse): Category | undefined {
 		const name = use.type.toLowerCase().replace(/^system\./, "");
 		const collection = /^(list|set|map)</.exec(name)?.[1];
-		if (collection || name.endsWith("[]"))
+		if (collection || name.endsWith("[]")) {
 			return { kind: "collection", group: collection ?? "list" };
+		}
 		const group = PRIMITIVE_GROUPS[name];
 		const found = this.index.resolveType(use.type, use.file);
-		if (found.length === 1) return { kind: "workspace", type: found[0] };
-		if (found.length > 1) return undefined;
-		if (group) return { kind: "primitive", group };
+		if (found.length === 1) {
+			return { kind: "workspace", type: found[0] };
+		}
+		if (found.length > 1) {
+			return undefined;
+		}
+		if (group) {
+			return { kind: "primitive", group };
+		}
 		// `Object` takes anything, and other generics may be interfaces of lists.
 		return /^(?:object|.*[<>].*)$/.test(name)
 			? undefined
@@ -496,7 +548,9 @@ export class FileResolver {
 
 	/** Type of the expression whose last token is `end`. */
 	private evaluate(end: number): Value | undefined {
-		if (end < 0 || this.depth > 24) return undefined;
+		if (end < 0 || this.depth > 24) {
+			return undefined;
+		}
 		this.depth++;
 		try {
 			return this.evaluatePostfix(end);
@@ -507,28 +561,44 @@ export class FileResolver {
 
 	private evaluatePostfix(end: number): Value | undefined {
 		const k = this.kind(end);
-		if (k === Kind.String) return this.instance("String");
-		if (k === Kind.Number) return this.instance(numberType(this.raw(end)));
-		if (k === Kind.Ident) return this.evaluateName(end);
+		if (k === Kind.String) {
+			return this.instance("String");
+		}
+		if (k === Kind.Number) {
+			return this.instance(numberType(this.raw(end)));
+		}
+		if (k === Kind.Ident) {
+			return this.evaluateName(end);
+		}
 		const open = this.pairs[end];
-		if (open < 0) return undefined;
+		if (open < 0) {
+			return undefined;
+		}
 		if (k === RBRACKET) {
-			if (/^(select|find)$/.test(this.word(open + 1)))
+			if (/^(select|find)$/.test(this.word(open + 1))) {
 				return this.soql(open, end);
+			}
 			const base = this.evaluate(open - 1);
 			const element = base && elementType(base.use.type);
 			return element
 				? { use: { type: element, file: base.use.file }, isType: false }
 				: undefined;
 		}
-		if (k === RBRACE) return this.construction(open);
-		if (k !== RPAREN) return undefined;
+		if (k === RBRACE) {
+			return this.construction(open);
+		}
+		if (k !== RPAREN) {
+			return undefined;
+		}
 		const constructed = this.construction(open);
-		if (constructed) return constructed;
+		if (constructed) {
+			return constructed;
+		}
 		if (this.kind(open - 1) === Kind.Ident) {
 			const word = this.word(open - 1);
-			if (!/^(if|while|for|return|switch|catch)$/.test(word))
+			if (!/^(if|while|for|return|switch|catch)$/.test(word)) {
 				return this.call(open - 1);
+			}
 		}
 		return this.parenthesized(open, end);
 	}
@@ -539,48 +609,67 @@ export class FileResolver {
 			const receiver = this.evaluate(this.beforeDot(token));
 			if (receiver) {
 				if (receiver.isType) {
-					if (word === "class") return this.instance("System.Type");
+					if (word === "class") {
+						return this.instance("System.Type");
+					}
 					const token_ = this.sobjectToken(receiver.use, word);
-					if (token_) return token_;
+					if (token_) {
+						return token_;
+					}
 					// A platform qualifier rules out workspace classes of that name.
-					if (/^(?:system|schema)$/i.test(receiver.use.type))
+					if (/^(?:system|schema)$/i.test(receiver.use.type)) {
 						return this.platformQualified(receiver.use.type, this.raw(token));
+					}
 					const inner = this.index.resolveType(
 						`${receiver.use.type}.${this.raw(token)}`,
 						receiver.use.file,
 					);
-					if (inner.length === 1) return this.typeValue(inner[0]);
+					if (inner.length === 1) {
+						return this.typeValue(inner[0]);
+					}
 				}
 				return this.memberType(receiver.use, this.raw(token), undefined);
 			}
 			const chain = this.identChainEndingAt(token);
-			if (!chain) return undefined;
+			if (!chain) {
+				return undefined;
+			}
 			// Only an SObject has this, so its name need not be known.
 			return word === "sobjecttype" && chain.length > 1
 				? this.instance("Schema.SObjectType")
 				: this.namedType(chain.join("."));
 		}
 		const [enclosing] = this.enclosingTypes(this.tokens.start[token]);
-		if (word === "this")
+		if (word === "this") {
 			return enclosing && this.instance(qualifiedName(enclosing));
-		if (word === "super")
+		}
+		if (word === "super") {
 			return enclosing?.superTypes[0]
 				? this.instance(enclosing.superTypes[0])
 				: undefined;
+		}
 		const variable = this.variable(this.raw(token), token);
-		if (variable) return this.instance(variable.type);
+		if (variable) {
+			return this.instance(variable.type);
+		}
 		for (const type of this.enclosingTypes(this.tokens.start[token])) {
 			const own = { type: qualifiedName(type), file: this.file };
 			const value = this.memberType(own, this.raw(token), undefined);
-			if (value) return value;
+			if (value) {
+				return value;
+			}
 		}
 		return this.namedType(this.raw(token));
 	}
 
 	private namedType(name: string): Value | undefined {
 		const found = this.index.resolveType(name, this.file);
-		if (found.length === 1) return this.typeValue(found[0]);
-		if (found.length > 1) return undefined;
+		if (found.length === 1) {
+			return this.typeValue(found[0]);
+		}
+		if (found.length > 1) {
+			return undefined;
+		}
 		const use = { type: name, file: this.file };
 		return isPlatformClass(name) || this.isSObject(use)
 			? { use, isType: true }
@@ -593,16 +682,21 @@ export class FileResolver {
 		name: string,
 	): Value | undefined {
 		const qualified = { type: `${qualifier}.${name}`, file: this.file };
-		if (isPlatformClass(qualified.type))
+		if (isPlatformClass(qualified.type)) {
 			return { use: qualified, isType: true };
+		}
 		const object = { type: name, file: this.file };
 		return this.isSObject(object) ? { use: object, isType: true } : undefined;
 	}
 
 	/** `Account.SObjectType`, `Account.Name` (a field token) and the like. */
 	private sobjectToken(use: TypeUse, name: string): Value | undefined {
-		if (!this.isSObject(use)) return undefined;
-		if (name === "sobjecttype") return this.instance("Schema.SObjectType");
+		if (!this.isSObject(use)) {
+			return undefined;
+		}
+		if (name === "sobjecttype") {
+			return this.instance("Schema.SObjectType");
+		}
 		const isField = this.fieldType?.(use, name) !== undefined;
 		return isField && !name.endsWith("__r")
 			? this.instance("Schema.SObjectField")
@@ -611,9 +705,13 @@ export class FileResolver {
 
 	/** `X__mdt.getAll()` and custom setting accessors. */
 	private sobjectStatic(use: TypeUse, name: string): Value | undefined {
-		if (!isSObjectName(use.type)) return undefined;
+		if (!isSObjectName(use.type)) {
+			return undefined;
+		}
 		const mdt = /__mdt$/i.test(use.type);
-		if (name === "getall") return this.instance(`Map<String,${use.type}>`);
+		if (name === "getall") {
+			return this.instance(`Map<String,${use.type}>`);
+		}
 		const single = mdt
 			? name === "getinstance"
 			: /^(?:getinstance|getvalues|getorgdefaults)$/.test(name);
@@ -635,7 +733,9 @@ export class FileResolver {
 		const args = this.arguments(name);
 		if (this.kind(name - 1) === DOT) {
 			const receiver = this.evaluate(this.beforeDot(name));
-			if (!receiver) return undefined;
+			if (!receiver) {
+				return undefined;
+			}
 			const accessor = receiver.isType
 				? this.sobjectStatic(receiver.use, this.word(name))
 				: undefined;
@@ -644,7 +744,9 @@ export class FileResolver {
 		for (const type of this.enclosingTypes(this.tokens.start[name])) {
 			const own = { type: qualifiedName(type), file: this.file };
 			const value = this.memberType(own, this.raw(name), args);
-			if (value) return value;
+			if (value) {
+				return value;
+			}
 		}
 		return undefined;
 	}
@@ -664,7 +766,9 @@ export class FileResolver {
 				types.set(`${type}\0${owner.file}`, { type, file: owner.file });
 			} else if (reference.kind === "sobjectField") {
 				const type = this.fieldType?.(use, name);
-				if (type) types.set(type, { type, file: use.file });
+				if (type) {
+					types.set(type, { type, file: use.file });
+				}
 			}
 		}
 		// Overloads that disagree give no type rather than a guess.
@@ -672,7 +776,9 @@ export class FileResolver {
 			const [only] = types.values();
 			return { use: only, isType: false };
 		}
-		if (types.size > 1) return undefined;
+		if (types.size > 1) {
+			return undefined;
+		}
 		const type = this.platformType(use, name, args !== undefined);
 		return type ? { use: { type, file: use.file }, isType: false } : undefined;
 	}
@@ -685,16 +791,19 @@ export class FileResolver {
 		const collection = isCall
 			? collectionReturn(use.type, name.toLowerCase())
 			: undefined;
-		if (collection) return collection;
+		if (collection) {
+			return collection;
+		}
 		const targets =
 			elementType(use.type) === undefined
 				? this.index.resolveType(use.type, use.file)
 				: [];
 		// A workspace class has only its own members, except an exception's.
-		if (targets.length > 0)
+		if (targets.length > 0) {
 			return isCall && this.isException(targets)
 				? platformMember("Exception", name, true, false)
 				: undefined;
+		}
 		return platformMember(use.type, name, isCall, this.isSObject(use));
 	}
 
@@ -721,14 +830,20 @@ export class FileResolver {
 		if (this.kind(at) === GT) {
 			let depth = 0;
 			for (; at >= 0; at--) {
-				if (this.kind(at) === GT) depth++;
-				else if (this.kind(at) === LT && --depth === 0) break;
+				if (this.kind(at) === GT) {
+					depth++;
+				} else if (this.kind(at) === LT && --depth === 0) {
+					break;
+				}
 			}
 			at--;
 		}
-		while (this.kind(at) === Kind.Ident && this.kind(at - 1) === DOT) at -= 2;
-		if (this.kind(at) !== Kind.Ident || this.word(at - 1) !== "new")
+		while (this.kind(at) === Kind.Ident && this.kind(at - 1) === DOT) {
+			at -= 2;
+		}
+		if (this.kind(at) !== Kind.Ident || this.word(at - 1) !== "new") {
 			return undefined;
+		}
 		return this.instance(this.join(at, last) + suffix);
 	}
 
@@ -751,20 +866,27 @@ export class FileResolver {
 				this.word(castEnd + 1) !== "instanceof"
 			) {
 				const end = this.typeEnd(open + 2);
-				if (end === castEnd) return this.instance(this.join(open + 2, end - 1));
+				if (end === castEnd) {
+					return this.instance(this.join(open + 2, end - 1));
+				}
 			}
 		}
-		if (this.isConcatenation(open, close)) return this.instance("String");
+		if (this.isConcatenation(open, close)) {
+			return this.instance("String");
+		}
 		// A lone postfix expression; operators at this level have mixed types.
 		for (let i = open + 1; i < close; i++) {
 			const k = this.kind(i);
 			if (k === LPAREN || k === LBRACKET || k === LBRACE) {
-				if (this.pairs[i] < 0) return undefined;
+				if (this.pairs[i] < 0) {
+					return undefined;
+				}
 				i = this.pairs[i];
-			} else if (k !== Kind.Ident && k !== DOT && k !== QUESTION)
+			} else if (k !== Kind.Ident && k !== DOT && k !== QUESTION) {
 				return undefined;
-			else if (k === Kind.Ident && this.word(i) === "instanceof")
+			} else if (k === Kind.Ident && this.word(i) === "instanceof") {
 				return undefined;
+			}
 		}
 		return this.evaluate(close - 1);
 	}
@@ -776,14 +898,20 @@ export class FileResolver {
 		for (let i = open + 1; i < close; i++) {
 			const k = this.kind(i);
 			if (k === LPAREN || k === LBRACKET || k === LBRACE) {
-				if (this.pairs[i] < 0) return false;
+				if (this.pairs[i] < 0) {
+					return false;
+				}
 				i = this.pairs[i];
-			} else if (k === PLUS) hasPlus = true;
-			else if (k === Kind.String) {
+			} else if (k === PLUS) {
+				hasPlus = true;
+			} else if (k === Kind.String) {
 				// Not `'a'.length() + 1`, whose operand is a number.
-				if (this.kind(i + 1) !== DOT) hasString = true;
-			} else if (k !== Kind.Ident && k !== Kind.Number && k !== DOT)
+				if (this.kind(i + 1) !== DOT) {
+					hasString = true;
+				}
+			} else if (k !== Kind.Ident && k !== Kind.Number && k !== DOT) {
 				return false;
+			}
 		}
 		return hasString && hasPlus;
 	}
@@ -792,10 +920,13 @@ export class FileResolver {
 		let depth = 0;
 		for (let i = open + 1; i < close; i++) {
 			const k = this.kind(i);
-			if (k === LPAREN) depth++;
-			else if (k === RPAREN) depth--;
-			else if (depth === 0 && this.word(i) === "from")
+			if (k === LPAREN) {
+				depth++;
+			} else if (k === RPAREN) {
+				depth--;
+			} else if (depth === 0 && this.word(i) === "from") {
 				return this.instance(`List<${this.raw(i + 1)}>`);
+			}
 		}
 		return undefined;
 	}
@@ -810,16 +941,19 @@ export class FileResolver {
 
 	private declarationAt(offset: number): ApexReference | undefined {
 		for (const indexed of this.types) {
-			if (indexed.type.offset === offset)
+			if (indexed.type.offset === offset) {
 				return { kind: "type", target: { ...indexed, visibility: "own" } };
-			for (const member of indexed.type.members)
-				if (member.offset === offset)
+			}
+			for (const member of indexed.type.members) {
+				if (member.offset === offset) {
 					return {
 						kind: "member",
 						owner: indexed,
 						member,
 						via: { ...indexed, visibility: "own" },
 					};
+				}
+			}
 		}
 		return undefined;
 	}
@@ -834,14 +968,18 @@ export class FileResolver {
 		let paramStart = 0;
 		if (type) {
 			let best: ApexMember | undefined;
-			for (const member of type.members)
-				if (member.offset <= offset && (!best || member.offset > best.offset))
+			for (const member of type.members) {
+				if (member.offset <= offset && (!best || member.offset > best.offset)) {
 					best = member;
+				}
+			}
 			if (best) {
 				from = this.tokenAt(best.offset);
 				params = best.params;
 				paramStart = best.offset;
-			} else from = this.tokenAt(type.offset);
+			} else {
+				from = this.tokenAt(type.offset);
+			}
 		}
 		const scopes: Array<Variable | undefined> = [undefined];
 		// `for (T x : xs)` and `catch (T e)` variables live in the next block.
@@ -850,15 +988,18 @@ export class FileResolver {
 			const k = this.kind(i);
 			if (k === LBRACE && this.isInitializer(i)) {
 				// `new Set<T>{a, b}` opens no scope. Nothing is declared inside it.
-				if (this.pairs[i] > 0 && this.pairs[i] < token) i = this.pairs[i];
+				if (this.pairs[i] > 0 && this.pairs[i] < token) {
+					i = this.pairs[i];
+				}
 				continue;
 			}
 			if (
 				k === RBRACE &&
 				this.pairs[i] >= 0 &&
 				this.isInitializer(this.pairs[i])
-			)
+			) {
 				continue;
+			}
 			if (k === LBRACE) {
 				scopes.push(pending);
 				pending = undefined;
@@ -866,10 +1007,14 @@ export class FileResolver {
 			}
 			if (k === RBRACE) {
 				scopes.pop();
-				if (scopes.length === 0) scopes.push(undefined);
+				if (scopes.length === 0) {
+					scopes.push(undefined);
+				}
 				continue;
 			}
-			if (k !== Kind.Ident) continue;
+			if (k !== Kind.Ident) {
+				continue;
+			}
 			const before = this.kind(i - 1);
 			const starts =
 				before === LBRACE ||
@@ -879,10 +1024,13 @@ export class FileResolver {
 				before === RPAREN ||
 				(before === Kind.Ident &&
 					/^(final|when|else|do)$/.test(this.word(i - 1)));
-			if (!starts || NOT_A_TYPE.has(this.word(i))) continue;
-			const end = this.typeEnd(i);
-			if (end < 0 || this.kind(end) !== Kind.Ident || end >= token + 1)
+			if (!starts || NOT_A_TYPE.has(this.word(i))) {
 				continue;
+			}
+			const end = this.typeEnd(i);
+			if (end < 0 || this.kind(end) !== Kind.Ident || end >= token + 1) {
+				continue;
+			}
 			const after = this.kind(end + 1);
 			const declares =
 				after === EQ ||
@@ -891,30 +1039,46 @@ export class FileResolver {
 				after === COMMA ||
 				(after === RPAREN && before === LPAREN) ||
 				(after === LBRACE && this.word(i - 1) === "when");
-			if (!declares) continue;
+			if (!declares) {
+				continue;
+			}
 			const names = [end];
-			if (after === EQ || after === COMMA) this.moreDeclarators(end, names);
+			if (after === EQ || after === COMMA) {
+				this.moreDeclarators(end, names);
+			}
 			for (const at of names) {
-				if (at > token || this.word(at) !== wanted) continue;
+				if (at > token || this.word(at) !== wanted) {
+					continue;
+				}
 				const found = {
 					type: this.join(i, end - 1),
 					offset: this.tokens.start[at],
 				};
 				// The name being declared is that variable, never a type spelled alike.
-				if (at === token) return found;
+				if (at === token) {
+					return found;
+				}
 				const inHeader = before === LPAREN || this.word(i - 1) === "when";
 				// `Foo foo = Foo.make()`: not in scope until its statement ends.
-				if (!inHeader && after === EQ && this.statementEnd(at) >= token)
+				if (!inHeader && after === EQ && this.statementEnd(at) >= token) {
 					continue;
-				if (inHeader) pending = found;
-				else scopes[scopes.length - 1] = found;
+				}
+				if (inHeader) {
+					pending = found;
+				} else {
+					scopes[scopes.length - 1] = found;
+				}
 			}
 		}
 		// A header variable is also visible in its header and one-line body.
-		if (pending) return pending;
+		if (pending) {
+			return pending;
+		}
 		for (let i = scopes.length - 1; i >= 0; i--) {
 			const found = scopes[i];
-			if (found) return found;
+			if (found) {
+				return found;
+			}
 		}
 		const param = params.find((p) => p.name.toLowerCase() === wanted);
 		return param && { type: param.type, offset: paramStart };
@@ -929,9 +1093,15 @@ export class FileResolver {
 	private statementEnd(from: number): number {
 		for (let i = from; i < this.tokens.count; i++) {
 			const k = this.kind(i);
-			if (k === SEMI || k === RBRACE) return i;
-			if ((k === LPAREN || k === LBRACE || k === LBRACKET) && this.pairs[i] > 0)
+			if (k === SEMI || k === RBRACE) {
+				return i;
+			}
+			if (
+				(k === LPAREN || k === LBRACE || k === LBRACKET) &&
+				this.pairs[i] > 0
+			) {
 				i = this.pairs[i];
+			}
 		}
 		return this.tokens.count;
 	}
@@ -940,7 +1110,9 @@ export class FileResolver {
 	private moreDeclarators(first: number, names: number[]) {
 		for (let i = first + 1; i < this.tokens.count; i++) {
 			const k = this.kind(i);
-			if (k === SEMI || k === RBRACE || k === RPAREN) return;
+			if (k === SEMI || k === RBRACE || k === RPAREN) {
+				return;
+			}
 			if (
 				(k === LPAREN || k === LBRACE || k === LBRACKET) &&
 				this.pairs[i] > 0
@@ -948,37 +1120,54 @@ export class FileResolver {
 				i = this.pairs[i];
 				continue;
 			}
-			if (k !== COMMA || this.kind(i + 1) !== Kind.Ident) continue;
+			if (k !== COMMA || this.kind(i + 1) !== Kind.Ident) {
+				continue;
+			}
 			const after = this.kind(i + 2);
-			if (after === EQ || after === COMMA || after === SEMI) names.push(i + 1);
+			if (after === EQ || after === COMMA || after === SEMI) {
+				names.push(i + 1);
+			}
 		}
 	}
 
 	/** Index after a type reference starting at a token, or -1. */
 	private typeEnd(at: number, depth = 0): number {
-		if (depth > 16 || this.kind(at) !== Kind.Ident) return -1;
+		if (depth > 16 || this.kind(at) !== Kind.Ident) {
+			return -1;
+		}
 		let i = at + 1;
-		while (this.kind(i) === DOT && this.kind(i + 1) === Kind.Ident) i += 2;
+		while (this.kind(i) === DOT && this.kind(i + 1) === Kind.Ident) {
+			i += 2;
+		}
 		if (this.kind(i) === LT) {
 			i++;
 			for (;;) {
 				i = this.typeEnd(i, depth + 1);
-				if (i < 0) return -1;
-				if (this.kind(i) !== COMMA) break;
+				if (i < 0) {
+					return -1;
+				}
+				if (this.kind(i) !== COMMA) {
+					break;
+				}
 				i++;
 			}
-			if (this.kind(i) !== GT) return -1;
+			if (this.kind(i) !== GT) {
+				return -1;
+			}
 			i++;
 		}
-		while (this.kind(i) === LBRACKET && this.kind(i + 1) === RBRACKET) i += 2;
+		while (this.kind(i) === LBRACKET && this.kind(i + 1) === RBRACKET) {
+			i += 2;
+		}
 		return i;
 	}
 
 	/** Whether a dotted name ending here follows `new`. */
 	private isConstructed(token: number): boolean {
 		let at = token;
-		while (this.kind(at - 1) === DOT && this.kind(at - 2) === Kind.Ident)
+		while (this.kind(at - 1) === DOT && this.kind(at - 2) === Kind.Ident) {
 			at -= 2;
+		}
 		const next = this.kind(token + 1);
 		return (
 			this.word(at - 1) === "new" &&
@@ -993,7 +1182,9 @@ export class FileResolver {
 		const chain = [this.raw(token)];
 		let at = token;
 		while (this.kind(at - 1) === DOT) {
-			if (this.kind(at - 2) !== Kind.Ident) return undefined;
+			if (this.kind(at - 2) !== Kind.Ident) {
+				return undefined;
+			}
 			at -= 2;
 			chain.unshift(this.raw(at));
 		}
@@ -1007,20 +1198,30 @@ export class FileResolver {
 	 */
 	private arguments(name: number): Arguments | undefined {
 		const open = name + 1;
-		if (this.kind(open) !== LPAREN) return undefined;
+		if (this.kind(open) !== LPAREN) {
+			return undefined;
+		}
 		const close = this.pairs[open];
-		if (close < 0) return undefined;
-		if (close === open + 1) return [];
+		if (close < 0) {
+			return undefined;
+		}
+		if (close === open + 1) {
+			return [];
+		}
 		const out: Array<TypeUse | undefined> = [];
 		let from = open + 1;
 		for (let i = from; i <= close; i++) {
 			const k = this.kind(i);
 			if (i < close && (k === LPAREN || k === LBRACKET || k === LBRACE)) {
-				if (this.pairs[i] > 0) i = this.pairs[i];
+				if (this.pairs[i] > 0) {
+					i = this.pairs[i];
+				}
 			} else if (k === LT) {
 				// Skip generics so `new Map<A, B>()` counts as one argument.
 				const end = this.typeEnd(i - 1);
-				if (end > i) i = end - 1;
+				if (end > i) {
+					i = end - 1;
+				}
 			} else if (k === COMMA || i === close) {
 				out.push(this.argumentType(from, i - 1));
 				from = i + 1;
@@ -1031,11 +1232,14 @@ export class FileResolver {
 
 	private argumentType(first: number, last: number): TypeUse | undefined {
 		// Only a whole postfix expression; operators and casts change the type.
-		if (this.expressionStart(last) !== first) return undefined;
-		if (/^(?:null|true|false)$/.test(this.word(last)) && first === last)
+		if (this.expressionStart(last) !== first) {
+			return undefined;
+		}
+		if (/^(?:null|true|false)$/.test(this.word(last)) && first === last) {
 			return this.word(last) === "null"
 				? undefined
 				: { type: "Boolean", file: this.file };
+		}
 		const value = this.evaluate(last);
 		return value && !value.isType ? value.use : undefined;
 	}
@@ -1051,23 +1255,29 @@ export class FileResolver {
 		let high = count - 1;
 		while (low <= high) {
 			const mid = (low + high) >> 1;
-			if (end[mid] < offset) low = mid + 1;
-			else if (start[mid] > offset) high = mid - 1;
-			else {
+			if (end[mid] < offset) {
+				low = mid + 1;
+			} else if (start[mid] > offset) {
+				high = mid - 1;
+			} else {
 				// Between two touching tokens, prefer the identifier.
-				if (this.kind(mid) === Kind.Ident) return mid;
+				if (this.kind(mid) === Kind.Ident) {
+					return mid;
+				}
 				if (
 					start[mid] === offset &&
 					this.kind(mid - 1) === Kind.Ident &&
 					end[mid - 1] === offset
-				)
+				) {
 					return mid - 1;
+				}
 				if (
 					end[mid] === offset &&
 					this.kind(mid + 1) === Kind.Ident &&
 					start[mid + 1] === offset
-				)
+				) {
 					return mid + 1;
+				}
 				return -1;
 			}
 		}
@@ -1076,7 +1286,9 @@ export class FileResolver {
 
 	private join(from: number, to: number): string {
 		let out = "";
-		for (let i = from; i <= to; i++) out += this.raw(i);
+		for (let i = from; i <= to; i++) {
+			out += this.raw(i);
+		}
 		return out;
 	}
 
@@ -1097,8 +1309,12 @@ export class FileResolver {
 }
 
 function numberType(literal: string): string {
-	if (/l$/i.test(literal)) return "Long";
-	if (/d$/i.test(literal)) return "Double";
+	if (/l$/i.test(literal)) {
+		return "Long";
+	}
+	if (/d$/i.test(literal)) {
+		return "Double";
+	}
 	return literal.includes(".") ? "Decimal" : "Integer";
 }
 
@@ -1107,7 +1323,9 @@ export const qualifiedName = ({ outer, name }: ApexType) =>
 
 /** Element of a list, set, iterator or array; undefined for other types. */
 export function elementType(type: string): string | undefined {
-	if (type.endsWith("[]")) return type.slice(0, -2);
+	if (type.endsWith("[]")) {
+		return type.slice(0, -2);
+	}
 	const match =
 		/^(?:system\.|database\.)?(list|set|iterable|iterator)<(.+)>$/i.exec(type);
 	return match?.[2];
@@ -1115,14 +1333,19 @@ export function elementType(type: string): string | undefined {
 
 function mapTypes(type: string): [string, string] | undefined {
 	const match = /^(?:system\.)?map<(.+)>$/i.exec(type);
-	if (!match) return undefined;
+	if (!match) {
+		return undefined;
+	}
 	let depth = 0;
 	for (let i = 0; i < match[1].length; i++) {
 		const c = match[1][i];
-		if (c === "<") depth++;
-		else if (c === ">") depth--;
-		else if (c === "," && depth === 0)
+		if (c === "<") {
+			depth++;
+		} else if (c === ">") {
+			depth--;
+		} else if (c === "," && depth === 0) {
 			return [match[1].slice(0, i), match[1].slice(i + 1)];
+		}
 	}
 	return undefined;
 }
@@ -1130,16 +1353,29 @@ function mapTypes(type: string): [string, string] | undefined {
 function collectionReturn(type: string, method: string): string | undefined {
 	const element = elementType(type);
 	const map = mapTypes(type);
-	if (element === undefined && !map) return undefined;
-	if (SAME_METHODS.has(method)) return type;
+	if (element === undefined && !map) {
+		return undefined;
+	}
+	if (SAME_METHODS.has(method)) {
+		return type;
+	}
 	if (map) {
-		if (method === "get" || method === "remove" || method === "put")
+		if (method === "get" || method === "remove" || method === "put") {
 			return map[1];
-		if (method === "values") return `List<${map[1]}>`;
-		if (method === "keyset") return `Set<${map[0]}>`;
+		}
+		if (method === "values") {
+			return `List<${map[1]}>`;
+		}
+		if (method === "keyset") {
+			return `Set<${map[0]}>`;
+		}
 	} else if (element !== undefined) {
-		if (ELEMENT_METHODS.has(method) && !/^set</i.test(type)) return element;
-		if (method === "iterator") return `Iterator<${element}>`;
+		if (ELEMENT_METHODS.has(method) && !/^set</i.test(type)) {
+			return element;
+		}
+		if (method === "iterator") {
+			return `Iterator<${element}>`;
+		}
 	}
 	return COLLECTION_RETURNS[method];
 }
@@ -1149,8 +1385,9 @@ function matchBrackets({ count, kind }: Tokens): Int32Array {
 	const stack: number[] = [];
 	for (let i = 0; i < count; i++) {
 		const k = kind[i];
-		if (k === LPAREN || k === LBRACKET || k === LBRACE) stack.push(i);
-		else if (k === RPAREN || k === RBRACKET || k === RBRACE) {
+		if (k === LPAREN || k === LBRACKET || k === LBRACE) {
+			stack.push(i);
+		} else if (k === RPAREN || k === RBRACKET || k === RBRACE) {
 			const open = k === RPAREN ? LPAREN : k === RBRACKET ? LBRACKET : LBRACE;
 			const top = stack[stack.length - 1];
 			// Unbalanced input: leave both unmatched and resynchronise on braces.
@@ -1159,8 +1396,9 @@ function matchBrackets({ count, kind }: Tokens): Int32Array {
 				pairs[i] = top;
 				pairs[top] = i;
 			} else if (k === RBRACE) {
-				while (stack.length > 0 && kind[stack[stack.length - 1]] !== LBRACE)
+				while (stack.length > 0 && kind[stack[stack.length - 1]] !== LBRACE) {
 					stack.pop();
+				}
 				const brace = stack.pop();
 				if (brace !== undefined) {
 					pairs[i] = brace;

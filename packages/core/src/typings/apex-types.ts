@@ -78,14 +78,24 @@ export class ApexTypeMapper {
 	map(apexType: string, fromFile: string): string {
 		const type = apexType.replace(/\s+/g, "");
 		const primitive = PRIMITIVES[type.toLowerCase()];
-		if (primitive) return primitive;
+		if (primitive) {
+			return primitive;
+		}
 		const map = /^(?:system\.)?map<[^,]+,(.+)>$/i.exec(type);
-		if (map) return `Record<string, ${this.map(map[1], fromFile)}>`;
+		if (map) {
+			return `Record<string, ${this.map(map[1], fromFile)}>`;
+		}
 		const element = elementType(type);
-		if (element !== undefined) return array(this.map(element, fromFile));
+		if (element !== undefined) {
+			return array(this.map(element, fromFile));
+		}
 		const resolved = this.index.resolveType(type, fromFile);
-		if (resolved.length === 1) return this.classShape(resolved[0]);
-		if (resolved.length > 1 || !/^\w+$/.test(type)) return "any";
+		if (resolved.length === 1) {
+			return this.classShape(resolved[0]);
+		}
+		if (resolved.length > 1 || !/^\w+$/.test(type)) {
+			return "any";
+		}
 		const object = this.sobjects.object(type, fromFile);
 		// An unknown plain name is almost always an SObject without metadata here.
 		return object ? this.objectShape(object, fromFile) : "_.SObjectRecord";
@@ -103,8 +113,9 @@ export class ApexTypeMapper {
 
 	private reserve(base: string): string {
 		let name = base;
-		for (let n = 2; this.shapes.has(name) || RESERVED.has(name); n++)
+		for (let n = 2; this.shapes.has(name) || RESERVED.has(name); n++) {
 			name = `${base}_${n}`;
+		}
 		// Reserved before its members are mapped, because shapes may be recursive.
 		this.shapes.set(name, undefined);
 		return name;
@@ -112,14 +123,18 @@ export class ApexTypeMapper {
 
 	private objectShape(view: SObjectView, fromFile: string): string {
 		const known = this.objects.get(view.name.toLowerCase());
-		if (known) return `_.${known}`;
+		if (known) {
+			return `_.${known}`;
+		}
 		const name = this.reserve(view.name);
 		this.objects.set(view.name.toLowerCase(), name);
 		const fields: ShapeField[] = [];
 		for (const field of view.fields.values()) {
 			const { file, position } = field;
 			if (field.apexType) {
-				if (fields.some(({ name: known }) => known === field.name)) continue;
+				if (fields.some(({ name: known }) => known === field.name)) {
+					continue;
+				}
 				fields.push({
 					name: field.name,
 					type: describedType(field.apexType),
@@ -137,7 +152,9 @@ export class ApexTypeMapper {
 				file,
 				position,
 			});
-			if (!field.referenceTo || !field.name.endsWith("__c")) continue;
+			if (!field.referenceTo || !field.name.endsWith("__c")) {
+				continue;
+			}
 			fields.push({
 				name: `${field.name.slice(0, -1)}r`,
 				type: this.map(field.referenceTo, fromFile),
@@ -152,13 +169,18 @@ export class ApexTypeMapper {
 
 	private classShape({ type, file }: IndexedType): string {
 		const known = this.names.get(type);
-		if (known) return `_.${known}`;
-		if (type.kind === "enum")
+		if (known) {
+			return `_.${known}`;
+		}
+		if (type.kind === "enum") {
 			return (
 				type.members.map(({ name }) => JSON.stringify(name)).join(" | ") ||
 				"never"
 			);
-		if (type.kind !== "class") return "any";
+		}
+		if (type.kind !== "class") {
+			return "any";
+		}
 		const name = this.reserve(
 			[type.outer, type.name].filter(Boolean).join("_"),
 		);
@@ -175,7 +197,9 @@ export class ApexTypeMapper {
 				const serialised =
 					(member.kind === "field" || member.kind === "property") &&
 					!member.modifiers.includes("static");
-				if (!serialised || !exposed || fields.has(member.name)) continue;
+				if (!serialised || !exposed || fields.has(member.name)) {
+					continue;
+				}
 				fields.set(member.name, {
 					name: member.name,
 					type: this.map(member.type, owner.file),
@@ -206,7 +230,9 @@ export class ApexTypeMapper {
 /** Objects are not expanded, or one would bring the whole schema with it. */
 function describedType(apexType: string): string {
 	const simple = PRIMITIVES[apexType.toLowerCase()];
-	if (simple) return simple;
+	if (simple) {
+		return simple;
+	}
 	return elementType(apexType) === undefined ? "any" : "any[]";
 }
 

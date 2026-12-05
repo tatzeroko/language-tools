@@ -6,7 +6,9 @@ export function positionAt(text: string, offset: number): Position {
 	let lineStart = 0;
 	for (;;) {
 		const next = text.indexOf("\n", lineStart);
-		if (next < 0 || next >= offset) break;
+		if (next < 0 || next >= offset) {
+			break;
+		}
 		lineStart = next + 1;
 		line++;
 	}

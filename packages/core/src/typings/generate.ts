@@ -50,12 +50,15 @@ export function importableMethods(
 		for (const indexed of index.typesIn(file)) {
 			for (const method of auraMethods(indexed.type)) {
 				const prefix = modulePrefix(project, indexed, method);
-				if (prefix === undefined) continue;
+				if (prefix === undefined) {
+					continue;
+				}
 				const module = `${APEX_MODULE}${prefix}${indexed.type.name}.${method.name}`;
 				const known = out.get(module);
 				const isOwn = indexed.unit?.project === project;
-				if (!known || (isOwn && known.indexed.unit?.project !== project))
+				if (!known || (isOwn && known.indexed.unit?.project !== project)) {
 					out.set(module, { module, indexed, method });
+				}
 			}
 		}
 	}
@@ -68,9 +71,13 @@ function modulePrefix(
 	{ unit, type }: IndexedType,
 	method: ApexMember,
 ): string | undefined {
-	if (!unit) return undefined;
+	if (!unit) {
+		return undefined;
+	}
 	const { namespace } = unit.project;
-	if (unit.project === project || namespace === project.namespace) return "";
+	if (unit.project === project || namespace === project.namespace) {
+		return "";
+	}
 	const global =
 		type.modifiers.includes("global") && method.modifiers.includes("global");
 	return namespace !== "" && global ? `${namespace}.` : undefined;
@@ -89,26 +96,35 @@ export function generateTypings(
 		modules[method.module] = file;
 		renderMethod(file, method, mapper, files);
 	}
-	if (Object.keys(modules).length > 0)
+	if (Object.keys(modules).length > 0) {
 		renderShapes(`${out}shapes.d.ts`, mapper, files);
-	for (const [module, file] of input.lwc.components(project))
+	}
+	for (const [module, file] of input.lwc.components(project)) {
 		modules[module] = file;
+	}
 	const entries: NamedEntry[] = [];
 	const add = (entry: NamedEntry) => {
-		if (modules[entry.module] !== undefined) return;
+		if (modules[entry.module] !== undefined) {
+			return;
+		}
 		modules[entry.module] =
 			`${out}${NAMED_FOLDER}${namedExport(entry.module)}.d.ts`;
 		entries.push(entry);
 	};
-	for (const definition of input.named?.visible(project) ?? [])
+	for (const definition of input.named?.visible(project) ?? []) {
 		add({
 			module: moduleOf(definition, definition.namespace),
 			type: NAMED_TYPES[definition.kind],
 			source: definition,
 			...(definition.value !== undefined ? { doc: definition.value } : {}),
 		});
-	for (const entry of schemaImports(input, project)) add(entry);
-	if (entries.length > 0) renderNamed(`${out}${NAMED_FILE}`, entries, files);
+	}
+	for (const entry of schemaImports(input, project)) {
+		add(entry);
+	}
+	if (entries.length > 0) {
+		renderNamed(`${out}${NAMED_FILE}`, entries, files);
+	}
 	return { root: project.root, modules, files };
 }
 
@@ -139,7 +155,9 @@ export function expandTypings(typings: ProjectTypings): ProjectTypings {
 	const files = { ...typings.files };
 	for (const file of Object.values(typings.modules)) {
 		const stub = files[file] === undefined ? namedStub(file) : undefined;
-		if (stub !== undefined) files[file] = stub;
+		if (stub !== undefined) {
+			files[file] = stub;
+		}
 	}
 	return { ...typings, files };
 }
@@ -171,13 +189,14 @@ class Writer {
 		also: ReadonlyArray<number> = [],
 	) {
 		const after_ = before.length + name.length;
-		for (const column of [before.length, ...also.map((at) => after_ + at)])
+		for (const column of [before.length, ...also.map((at) => after_ + at)]) {
 			this.mappings.push({
 				generated: { line: this.lines.length, column },
 				source: path.posix.relative(path.posix.dirname(this.file), source.file),
 				original: source.position,
 				length: name.length,
 			});
+		}
 		this.lines.push(before + name + after);
 	}
 
@@ -209,8 +228,9 @@ function renderMethod(
 	);
 	writer.line('import type * as _ from "../shapes";');
 	const { exposed } = method;
-	if (exposed?.docText)
+	if (exposed?.docText) {
 		writer.line(renderApexDocBlock(exposed.docText).trimEnd());
+	}
 	const name = RESERVED.has(method.name) ? `${method.name}_` : method.name;
 	// Callable, and constructable because that is what `@wire` accepts.
 	const signatures = `: { (${call ? `params: { ${call} }` : "params?: {}"}): Promise<${mapper.map(method.type, file)}>; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wire} }> };`;
@@ -262,36 +282,44 @@ function* schemaImports(
 	const from = `${project.root}/_`;
 	const seen = new Set<string>();
 	for (const file of input.lwc.paths()) {
-		if (input.model.projectOf(file) !== project) continue;
+		if (input.model.projectOf(file) !== project) {
+			continue;
+		}
 		for (const { module } of input.lwc.entry(file)?.imports ?? []) {
-			if (!module.startsWith(SCHEMA_MODULE) || seen.has(module)) continue;
+			if (!module.startsWith(SCHEMA_MODULE) || seen.has(module)) {
+				continue;
+			}
 			seen.add(module);
 			const [object, ...path] = module.slice(SCHEMA_MODULE.length).split(".");
 			if (path.length === 0) {
 				const file = input.sobjects.object(object, from)?.file;
-				if (file)
+				if (file) {
 					yield {
 						module,
 						type: SCHEMA_OBJECT,
 						source: { file, position: { line: 0, column: 0 } },
 						doc: `\`${object}\`: object`,
 					};
+				}
 				continue;
 			}
 			let current = object;
 			let field: ReturnType<SObjectIndex["field"]>;
 			for (const name of path) {
 				field = input.sobjects.field(current, name, from);
-				if (!field) break;
+				if (!field) {
+					break;
+				}
 				current = input.sobjects.target(field, from);
 			}
-			if (field && path.length > 0)
+			if (field && path.length > 0) {
 				yield {
 					module,
 					type: SCHEMA_FIELD,
 					source: field,
 					doc: `\`${[object, ...path].join(".")}\`: ${fieldKind(field)}`,
 				};
+			}
 		}
 	}
 }
@@ -342,13 +370,14 @@ function renderShapes(
 	for (const shape of mapper.allShapes()) {
 		const base = shape.base ? ` extends _.${shape.base}` : "";
 		writer.line(`export interface ${shape.name}${base} {`);
-		for (const field of shape.fields)
+		for (const field of shape.fields) {
 			writer.mapped(
 				"\t",
 				field.name,
 				`${field.optional ? "?" : ""}: ${field.type};`,
 				field,
 			);
+		}
 		writer.line("}");
 	}
 	writer.finish(files);

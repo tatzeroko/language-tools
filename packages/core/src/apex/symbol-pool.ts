@@ -12,7 +12,9 @@ export class SymbolPool {
 
 	intern(value: string): string {
 		const known = this.strings.get(value);
-		if (known !== undefined) return known;
+		if (known !== undefined) {
+			return known;
+		}
 		const copy = Buffer.from(value, "utf8").toString("utf8");
 		this.strings.set(copy, copy);
 		return copy;
@@ -20,7 +22,9 @@ export class SymbolPool {
 
 	id(identifier: string): number {
 		const known = this.ids.get(identifier);
-		if (known !== undefined) return known;
+		if (known !== undefined) {
+			return known;
+		}
 		const copy = this.intern(identifier);
 		const lower = this.intern(copy.toLowerCase());
 		let id = this.byLower.get(lower);
@@ -39,7 +43,9 @@ export class SymbolPool {
 	list(values: ReadonlyArray<string>): ReadonlyArray<string> {
 		const key = values.join("\0");
 		const known = this.lists.get(key);
-		if (known) return known;
+		if (known) {
+			return known;
+		}
 		const copy = Object.freeze(values.slice());
 		this.lists.set(key, copy);
 		return copy;

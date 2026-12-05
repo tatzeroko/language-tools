@@ -70,7 +70,9 @@ function withPositions(text: string, found: Unplaced[]): NamedDefinition[] {
 	return found.map((d) => {
 		for (;;) {
 			const next = text.indexOf("\n", lineStart);
-			if (next < 0 || next >= d.offset) break;
+			if (next < 0 || next >= d.offset) {
+				break;
+			}
 			lineStart = next + 1;
 			line++;
 		}
@@ -80,11 +82,19 @@ function withPositions(text: string, found: Unplaced[]): NamedDefinition[] {
 
 function definitionsIn(path: string, text: string): Unplaced[] {
 	const kind = namedKindOf(path);
-	if (kind === undefined) return [];
-	if (/\.labels-meta\.xml$/.test(path)) return labelsIn(text);
+	if (kind === undefined) {
+		return [];
+	}
+	if (/\.labels-meta\.xml$/.test(path)) {
+		return labelsIn(text);
+	}
 	const name = /\/([^/]+?)\.[A-Za-z]+-meta\.xml$/.exec(path)?.[1];
-	if (!name) return [];
-	if (kind !== "label") return [{ kind, name, offset: 0, length: 0 }];
+	if (!name) {
+		return [];
+	}
+	if (kind !== "label") {
+		return [{ kind, name, offset: 0, length: 0 }];
+	}
 	const full = /<fullName>\s*([^<\s]+)\s*<\/fullName>/.exec(text);
 	return [
 		{
@@ -105,7 +115,9 @@ function labelsIn(text: string): Unplaced[] {
 	for (const block of blank.matchAll(/<labels>([\s\S]*?)(?:<\/labels>|$)/g)) {
 		const body = block[1];
 		const full = /<fullName>\s*([^<\s]+)\s*<\/fullName>/.exec(body);
-		if (!full) continue;
+		if (!full) {
+			continue;
+		}
 		const at =
 			block.index + "<labels>".length + full.index + full[0].indexOf(full[1]);
 		out.push({
@@ -159,7 +171,9 @@ export function namedModule(
 	| { kind: NamedKind; namespace?: string; name: string; at: number }
 	| undefined {
 	for (const [prefix, kind] of MODULES) {
-		if (!module.startsWith(prefix)) continue;
+		if (!module.startsWith(prefix)) {
+			continue;
+		}
 		const rest = module.slice(prefix.length);
 		if (kind === "label") {
 			const match = /^(\w+)\.(\w+)$/.exec(rest);
@@ -173,11 +187,15 @@ export function namedModule(
 				: undefined;
 		}
 		// A message channel's API name ends in `__c`, which is not a namespace.
-		if (kind === "channel" && !rest.endsWith("__c")) return undefined;
+		if (kind === "channel" && !rest.endsWith("__c")) {
+			return undefined;
+		}
 		const bare = kind === "channel" ? rest.slice(0, -3) : rest;
 		// A namespace is a prefix before the first `__`; names never contain one.
 		const match = /^(?:([A-Za-z][A-Za-z0-9]*)__)?([A-Za-z]\w*)$/.exec(bare);
-		if (!match || match[2].includes("__")) return undefined;
+		if (!match || match[2].includes("__")) {
+			return undefined;
+		}
 		const [, namespace, name] = match;
 		return {
 			kind,
@@ -195,11 +213,16 @@ export function moduleOf(
 	namespace: string,
 ): string {
 	const { kind, name } = definition;
-	if (kind === "label") return `@salesforce/label/${namespace || "c"}.${name}`;
+	if (kind === "label") {
+		return `@salesforce/label/${namespace || "c"}.${name}`;
+	}
 	const prefix = namespace ? `${namespace}__` : "";
-	if (kind === "customPermission")
+	if (kind === "customPermission") {
 		return `@salesforce/customPermission/${prefix}${name}`;
-	if (kind === "resource") return `@salesforce/resourceUrl/${prefix}${name}`;
+	}
+	if (kind === "resource") {
+		return `@salesforce/resourceUrl/${prefix}${name}`;
+	}
 	return `@salesforce/messageChannel/${prefix}${name}__c`;
 }
 
@@ -220,7 +243,9 @@ export function namedUsesInMarkup(text: string): NamedUse[] {
 					? "resource"
 					: "customPermission";
 		// Only labels have a dotted namespace; `$Resource.a.b` is something else.
-		if (namespace !== undefined && kind !== "label") continue;
+		if (namespace !== undefined && kind !== "label") {
+			continue;
+		}
 		out.push({
 			kind,
 			...(namespace !== undefined ? { namespace } : {}),
@@ -263,22 +288,32 @@ export function labelUsesInApex(
 		const quoted =
 			kind[i] === Kind.String ? text.slice(start[i], end[i]) : undefined;
 		if (quoted?.includes("$Label")) {
-			for (const use of namedUsesInMarkup(quoted))
-				if (use.kind === "label")
+			for (const use of namedUsesInMarkup(quoted)) {
+				if (use.kind === "label") {
 					uses.push({ ...use, offset: start[i] + use.offset, certain: false });
+				}
+			}
 		}
-		if (i + 2 >= count || word(i)?.toLowerCase() !== "label" || !is(i + 1, "."))
+		if (
+			i + 2 >= count ||
+			word(i)?.toLowerCase() !== "label" ||
+			!is(i + 1, ".")
+		) {
 			continue;
+		}
 		// `x.Label.Name` is a field of something else, unless x is System.
-		if (i > 0 && is(i - 1, ".") && word(i - 2)?.toLowerCase() !== "system")
+		if (i > 0 && is(i - 1, ".") && word(i - 2)?.toLowerCase() !== "system") {
 			continue;
+		}
 		const name = word(i + 2);
-		if (name === undefined) continue;
+		if (name === undefined) {
+			continue;
+		}
 		const lower = name.toLowerCase();
 		if ((lower === "get" || lower === "translationexists") && is(i + 3, "(")) {
 			const first = literal(i + 4);
 			const second = is(i + 5, ",") ? literal(i + 6) : undefined;
-			if (first !== undefined && second !== undefined && /^\w+$/.test(second))
+			if (first !== undefined && second !== undefined && /^\w+$/.test(second)) {
 				uses.push({
 					kind: "label",
 					...(first !== "" ? { namespace: first } : {}),
@@ -287,10 +322,14 @@ export function labelUsesInApex(
 					length: second.length,
 					certain: true,
 				});
-			else dynamic.push(start[i]);
+			} else {
+				dynamic.push(start[i]);
+			}
 			continue;
 		}
-		if (is(i + 3, "(")) continue;
+		if (is(i + 3, "(")) {
+			continue;
+		}
 		// `Label.ns.Name` names a packaged label, but `Label.Name.trim()` calls a
 		// method of the label's text: the syntax alone cannot always tell.
 		const after = is(i + 3, ".") ? word(i + 4) : undefined;

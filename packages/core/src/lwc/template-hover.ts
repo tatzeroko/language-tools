@@ -13,8 +13,9 @@ export function apiDeclaration(
 		!/^@api\s+(?:(?:get|set|static|async)\s+)*$/.test(
 			script.slice(decorator, offset),
 		)
-	)
+	) {
 		return undefined;
+	}
 	const end = script.indexOf("\n", offset);
 	const declaration = script
 		.slice(decorator, end < 0 ? undefined : end)

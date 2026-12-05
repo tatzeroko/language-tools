@@ -119,7 +119,9 @@ function expose(
 	text: string,
 ): ReadonlyArray<ApexMember> {
 	return members.map((member) => {
-		if (!isAuraEnabled(member)) return member;
+		if (!isAuraEnabled(member)) {
+			return member;
+		}
 		const doc = member.doc ? text.slice(...member.doc) : "";
 		return {
 			...member,
@@ -140,9 +142,12 @@ export function findIdentifier(text: string, name: string): number[] {
 	const wanted = name.toLowerCase();
 	const offsets: number[] = [];
 	for (let i = 0; i < count; i++) {
-		if (kind[i] !== Kind.Ident || end[i] - start[i] !== wanted.length) continue;
-		if (text.slice(start[i], end[i]).toLowerCase() === wanted)
+		if (kind[i] !== Kind.Ident || end[i] - start[i] !== wanted.length) {
+			continue;
+		}
+		if (text.slice(start[i], end[i]).toLowerCase() === wanted) {
 			offsets.push(start[i]);
+		}
 	}
 	return offsets;
 }
@@ -151,7 +156,9 @@ function collectSymbols(tokens: Tokens, pool: SymbolPool): Uint32Array {
 	const ids = new Set<number>();
 	const { count, kind, start, end, text } = tokens;
 	for (let i = 0; i < count; i++) {
-		if (kind[i] === Kind.Ident) ids.add(pool.id(text.slice(start[i], end[i])));
+		if (kind[i] === Kind.Ident) {
+			ids.add(pool.id(text.slice(start[i], end[i])));
+		}
 	}
 	return Uint32Array.from(ids).sort();
 }
@@ -171,9 +178,14 @@ class Parser {
 		while (this.p < this.t.count) {
 			const before = this.p;
 			const head = this.head();
-			if (this.atTypeKeyword()) this.typeDeclaration(head, undefined);
-			else if (this.word() === "trigger") this.trigger(head);
-			if (this.p === before) this.p++;
+			if (this.atTypeKeyword()) {
+				this.typeDeclaration(head, undefined);
+			} else if (this.word() === "trigger") {
+				this.trigger(head);
+			}
+			if (this.p === before) {
+				this.p++;
+			}
 		}
 	}
 
@@ -229,7 +241,9 @@ class Parser {
 				this.p += 2;
 				continue;
 			}
-			if (!MODIFIERS.has(word)) break;
+			if (!MODIFIERS.has(word)) {
+				break;
+			}
 			modifiers.push(this.pool.intern(word));
 			this.p++;
 		}
@@ -241,39 +255,58 @@ class Parser {
 		let depth = 0;
 		while (this.p < this.t.count) {
 			const k = this.t.kind[this.p++];
-			if (k === LPAREN || k === LBRACE || k === LBRACKET) depth++;
-			else if (k === RPAREN || k === RBRACE || k === RBRACKET) depth--;
-			if (depth <= 0) return;
+			if (k === LPAREN || k === LBRACE || k === LBRACKET) {
+				depth++;
+			} else if (k === RPAREN || k === RBRACE || k === RBRACKET) {
+				depth--;
+			}
+			if (depth <= 0) {
+				return;
+			}
 		}
 	}
 
 	private skipPastBody() {
-		while (this.p < this.t.count && this.kind() !== LBRACE) this.p++;
+		while (this.p < this.t.count && this.kind() !== LBRACE) {
+			this.p++;
+		}
 		this.skipBalanced();
 	}
 
 	private docBefore(token: number): readonly [number, number] | undefined {
 		const { docs } = this.t;
-		while (this.docCursor < docs.length && docs[this.docCursor] < token)
+		while (this.docCursor < docs.length && docs[this.docCursor] < token) {
 			this.docCursor += 3;
+		}
 		let at = this.docCursor;
-		if (docs[at] !== token) return undefined;
-		while (docs[at + 3] === token) at += 3;
+		if (docs[at] !== token) {
+			return undefined;
+		}
+		while (docs[at + 3] === token) {
+			at += 3;
+		}
 		return [docs[at + 1], docs[at + 2]];
 	}
 
 	/** Reads `A.B<C, D>[]`; returns undefined and restores position if absent. */
 	private typeRef(depth = 0): string | undefined {
 		const from = this.p;
-		if (depth > MAX_TYPE_DEPTH || this.kind() !== Kind.Ident) return undefined;
+		if (depth > MAX_TYPE_DEPTH || this.kind() !== Kind.Ident) {
+			return undefined;
+		}
 		this.p++;
-		while (this.kind() === DOT && this.kind(this.p + 1) === Kind.Ident)
+		while (this.kind() === DOT && this.kind(this.p + 1) === Kind.Ident) {
 			this.p += 2;
+		}
 		if (this.kind() === LT) {
 			this.p++;
 			for (;;) {
-				if (this.typeRef(depth + 1) === undefined) break;
-				if (this.kind() !== COMMA) break;
+				if (this.typeRef(depth + 1) === undefined) {
+					break;
+				}
+				if (this.kind() !== COMMA) {
+					break;
+				}
 				this.p++;
 			}
 			if (this.kind() !== GT) {
@@ -281,27 +314,40 @@ class Parser {
 				return undefined;
 			}
 			this.p++;
-			while (this.kind() === DOT && this.kind(this.p + 1) === Kind.Ident)
+			while (this.kind() === DOT && this.kind(this.p + 1) === Kind.Ident) {
 				this.p += 2;
+			}
 		}
-		while (this.kind() === LBRACKET && this.kind(this.p + 1) === RBRACKET)
+		while (this.kind() === LBRACKET && this.kind(this.p + 1) === RBRACKET) {
 			this.p += 2;
-		if (this.p === from + 1) return this.pool.intern(this.raw(from));
+		}
+		if (this.p === from + 1) {
+			return this.pool.intern(this.raw(from));
+		}
 		let out = "";
-		for (let i = from; i < this.p; i++)
+		for (let i = from; i < this.p; i++) {
 			out += this.t.text.slice(this.t.start[i], this.t.end[i]);
+		}
 		return this.pool.intern(out);
 	}
 
 	private trigger(head: Head) {
-		if (this.kind(this.p + 1) !== Kind.Ident || this.word(this.p + 2) !== "on")
+		if (
+			this.kind(this.p + 1) !== Kind.Ident ||
+			this.word(this.p + 2) !== "on"
+		) {
 			return;
+		}
 		this.p++;
 		const name = this.name();
 		this.p++;
 		const target = this.typeRef();
-		if (this.kind() === LPAREN) this.skipBalanced();
-		if (this.kind() === LBRACE) this.skipBalanced();
+		if (this.kind() === LPAREN) {
+			this.skipBalanced();
+		}
+		if (this.kind() === LBRACE) {
+			this.skipBalanced();
+		}
 		this.types.push({
 			kind: "trigger",
 			name: name.value,
@@ -322,9 +368,13 @@ class Parser {
 			this.p++;
 			for (;;) {
 				const ref = this.typeRef();
-				if (ref === undefined) break;
+				if (ref === undefined) {
+					break;
+				}
 				superTypes.push(ref);
-				if (this.kind() !== COMMA) break;
+				if (this.kind() !== COMMA) {
+					break;
+				}
 				this.p++;
 			}
 		}
@@ -334,8 +384,11 @@ class Parser {
 		if (this.kind() === LBRACE) {
 			this.p++;
 			this.classDepth++;
-			if (kind === "enum") this.enumBody(members);
-			else this.typeBody(name.value, members);
+			if (kind === "enum") {
+				this.enumBody(members);
+			} else {
+				this.typeBody(name.value, members);
+			}
 			this.classDepth--;
 		}
 		this.types[slot] = {
@@ -361,7 +414,9 @@ class Parser {
 			if (k === Kind.Ident) {
 				const name = this.name();
 				members.push(this.member("enumValue", name, "", NONE, undefined));
-			} else this.p++;
+			} else {
+				this.p++;
+			}
 		}
 	}
 
@@ -404,9 +459,11 @@ class Parser {
 				continue;
 			}
 			if (this.atTypeKeyword()) {
-				if (this.classDepth < MAX_CLASS_DEPTH)
+				if (this.classDepth < MAX_CLASS_DEPTH) {
 					this.typeDeclaration(head, typeName);
-				else this.skipPastBody();
+				} else {
+					this.skipPastBody();
+				}
 				continue;
 			}
 			if (
@@ -425,7 +482,9 @@ class Parser {
 				continue;
 			}
 			// Not a declaration we understand: resynchronise on the next token.
-			if (this.p === first) this.p++;
+			if (this.p === first) {
+				this.p++;
+			}
 		}
 	}
 
@@ -454,7 +513,9 @@ class Parser {
 				this.p++;
 				return;
 			}
-			if (k === RBRACE) return;
+			if (k === RBRACE) {
+				return;
+			}
 			if (k === COMMA && this.kind(this.p + 1) === Kind.Ident) {
 				// `new Map<A, B>()` also has a comma at this depth.
 				const after = this.kind(this.p + 2);
@@ -465,8 +526,11 @@ class Parser {
 					continue;
 				}
 			}
-			if (k === LPAREN || k === LBRACE || k === LBRACKET) this.skipBalanced();
-			else this.p++;
+			if (k === LPAREN || k === LBRACE || k === LBRACKET) {
+				this.skipBalanced();
+			} else {
+				this.p++;
+			}
 		}
 	}
 
@@ -477,19 +541,27 @@ class Parser {
 			const before = this.p;
 			this.head();
 			const type = this.typeRef();
-			if (type !== undefined && this.kind() === Kind.Ident)
+			if (type !== undefined && this.kind() === Kind.Ident) {
 				out.push({ name: this.name().value, type });
+			}
 			const k = this.kind();
-			if (k === COMMA) this.p++;
-			else if (k === LBRACE || k === RBRACE || k === SEMI) return out;
-			else if (this.p === before) this.p++;
+			if (k === COMMA) {
+				this.p++;
+			} else if (k === LBRACE || k === RBRACE || k === SEMI) {
+				return out;
+			} else if (this.p === before) {
+				this.p++;
+			}
 		}
 		this.p++;
 		return out.length ? out.slice() : NONE;
 	}
 
 	private bodyOrSemi() {
-		if (this.kind() === LBRACE) this.skipBalanced();
-		else if (this.kind() === SEMI) this.p++;
+		if (this.kind() === LBRACE) {
+			this.skipBalanced();
+		} else if (this.kind() === SEMI) {
+			this.p++;
+		}
 	}
 }
