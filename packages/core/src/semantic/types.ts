@@ -41,8 +41,9 @@ export type ReferenceReport = {
 export type ReadText = (file: string) => Promise<string | undefined>;
 
 /**
- * What questions read: the model and the indexes built from it. Read at
- * each use, since setting a new model replaces `model`.
+ * What questions read: the model and the indexes built from it. The indexes
+ * are fixed for a workspace's life, but setting a new model replaces `model`,
+ * so an async question must not hold `model` across an `await`.
  */
 export type WorkspaceIndexes = {
 	readonly model: WorkspaceModel;

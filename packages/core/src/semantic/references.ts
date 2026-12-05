@@ -1,12 +1,8 @@
 import { type ApexIndex, platformName } from "../index/apex-index";
 import { propertyOfAttribute } from "../lwc/facts";
+import type { LwcIndex } from "../lwc/lwc-index";
 import type { LinkIndex } from "../metadata/link-index";
-import {
-	type LinkTarget,
-	linkTarget,
-	qualifiedTarget,
-	UNKNOWN_OWNER,
-} from "../metadata/link-target";
+import type { LinkTarget } from "../metadata/link-target";
 import { labelUsesInApex, type NamedUse, namedModule } from "../metadata/named";
 import { importableMethods, SCHEMA_MODULE } from "../typings/generate";
 import type { SalesforceProject } from "../workspace/model";
@@ -248,7 +244,7 @@ function apiReferences(
 ): ReferenceReport {
 	const references: Reference[] = [];
 	const undecided: Span[] = [];
-	const componentsOf = componentsByProject(indexes);
+	const componentsOf = componentsByProject(indexes.lwc);
 	for (const [file, tags] of indexes.lwc.templates()) {
 		const project = indexes.model.projectOf(file);
 		if (!project) {
@@ -278,7 +274,7 @@ function apiReferences(
  * Components of each project, listed once per question: the lookup it
  * returns computes a project's components on first use and keeps them.
  */
-function componentsByProject({ lwc }: WorkspaceIndexes) {
+function componentsByProject(lwc: LwcIndex) {
 	const cachedComponents = new Map<
 		SalesforceProject,
 		ReadonlyMap<string, string>
@@ -301,7 +297,7 @@ function linkUses(
 ): Reference[] {
 	const { model, links } = indexes;
 	const usesByPosition = new Map<string, Reference>();
-	const componentsOf = componentsByProject(indexes);
+	const componentsOf = componentsByProject(indexes.lwc);
 	const addUsesOf = (
 		target: LinkTarget,
 		owner: SalesforceProject | undefined,
@@ -339,7 +335,7 @@ function linkUses(
 			if (name) {
 				for (const module of [`c/${name}`, `${project?.namespace}/${name}`]) {
 					addUsesOf(
-						linkTarget("component", module),
+						`component:${module}`,
 						project,
 						true,
 						// The module, read as `c/`, names this component where it is used.
@@ -353,10 +349,7 @@ function linkUses(
 		} else if (symbol.kind === "type") {
 			if (symbol.owner.type.outer === undefined) {
 				for (const prefix of prefixes) {
-					addUsesOf(
-						linkTarget("class", `${prefix}${symbol.owner.type.name}`),
-						project,
-					);
+					addUsesOf(`class:${prefix}${symbol.owner.type.name}`, project);
 				}
 			}
 		} else if (symbol.kind === "member") {
@@ -365,26 +358,20 @@ function linkUses(
 				continue;
 			}
 
-			addUsesOf(
-				qualifiedTarget("method", owner.type.name, member.name),
-				project,
-			);
+			addUsesOf(`method:${owner.type.name}.${member.name}`, project);
 			const hasAnnotation = (pattern: RegExp) =>
 				member.annotations.some(({ name }) => pattern.test(name));
 			// A flow names the class, and a class has one invocable method.
 			if (hasAnnotation(/^invocablemethod$/i)) {
-				addUsesOf(linkTarget("class", owner.type.name), project, true, (use) =>
+				addUsesOf(`class:${owner.type.name}`, project, true, (use) =>
 					/\.flow(?:-meta\.xml)?$/.test(use),
 				);
 			}
 
 			// Aura names a method without its class; its bundle's controller decides.
 			if (hasAnnotation(/^auraenabled$/i)) {
-				addUsesOf(
-					qualifiedTarget("method", UNKNOWN_OWNER, member.name),
-					project,
-					false,
-					(use) => isAuraControllerOf(links, use, owner.type.name),
+				addUsesOf(`method:*.${member.name}`, project, false, (use) =>
+					isAuraControllerOf(links, use, owner.type.name),
 				);
 			}
 		} else if (symbol.kind === "field") {
@@ -394,25 +381,17 @@ function linkUses(
 			for (const prefix of prefixes) {
 				for (const objectPrefix of prefixes) {
 					addUsesOf(
-						qualifiedTarget(
-							"field",
-							`${objectPrefix}${object}`,
-							`${prefix}${symbol.name}`,
-						),
+						`field:${objectPrefix}${object}.${prefix}${symbol.name}`,
 						project,
 					);
 				}
 			}
 
 			// A field named without its object may be this one.
-			addUsesOf(
-				qualifiedTarget("field", UNKNOWN_OWNER, symbol.name),
-				project,
-				false,
-			);
+			addUsesOf(`field:*.${symbol.name}`, project, false);
 		} else if (symbol.kind === "object") {
 			for (const prefix of prefixes) {
-				addUsesOf(linkTarget("object", `${prefix}${symbol.name}`), project);
+				addUsesOf(`object:${prefix}${symbol.name}`, project);
 			}
 		}
 	}
@@ -428,7 +407,7 @@ function isAuraControllerOf(
 ): boolean {
 	const bundleFolder = script.replace(/\/[^/]+$/, "/");
 	return links
-		.usesOf(linkTarget("class", className))
+		.usesOf(`class:${className}`)
 		.some((use) => use.file.startsWith(bundleFolder));
 }
 
@@ -502,7 +481,7 @@ async function namedReferences(
 	]);
 	for (const namespace of namespaces) {
 		for (const use of links.usesOf(
-			qualifiedTarget(kind, namespace, name.toLowerCase()),
+			`${kind}:${namespace}.${name.toLowerCase()}`,
 		)) {
 			if (
 				isTargetUse(
@@ -585,7 +564,7 @@ function lwcUses(
 	const { model, apex, lwc } = indexes;
 	const [symbol] = symbols;
 	if (symbol.kind === "component") {
-		const componentsOf = componentsByProject(indexes);
+		const componentsOf = componentsByProject(indexes.lwc);
 		return lwc.uses(
 			(module, project) => componentsOf(project).get(module) === symbol.file,
 		);

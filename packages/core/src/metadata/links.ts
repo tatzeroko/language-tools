@@ -1,15 +1,10 @@
 import { lwcImports } from "../lwc/facts";
-import {
-	type LinkKind,
-	type LinkTarget,
-	linkTarget,
-	UNKNOWN_OWNER,
-} from "./link-target";
+import type { LinkKind, LinkTarget } from "./link-target";
 import { namedModule, namedUsesInMarkup } from "./named";
 
 /** A name in metadata, markup or a test, and what it stands for. */
 export type MetadataLink = {
-	/** In lower case; see `LinkTarget` for its forms. */
+	/** Its name in lower case; see `LinkTarget` for the forms. */
 	readonly target: LinkTarget;
 	readonly offset: number;
 	readonly length: number;
@@ -63,7 +58,7 @@ export function metadataLinks(path: string, text: string): MetadataLink[] {
 		}
 
 		links.push({
-			target: linkTarget(type, cleanName.toLowerCase()),
+			target: `${type}:${cleanName.toLowerCase()}`,
 			offset,
 			length: writtenLength(text, offset, name),
 			certain,
@@ -203,7 +198,7 @@ function possibleFields(
 		const offset = base + match.index + match[0].length - field.length;
 		// `Other__r.Field__c` belongs to an object the text does not name.
 		const owner = parts.length === 1 ? object : undefined;
-		emit("field", `${owner ?? UNKNOWN_OWNER}.${field}`, offset, false);
+		emit("field", `${owner ?? "*"}.${field}`, offset, false);
 	}
 }
 
@@ -258,7 +253,7 @@ const fieldsOf =
 				} else {
 					emit(
 						"field",
-						`${owner ?? UNKNOWN_OWNER}.${value}`,
+						`${owner ?? "*"}.${value}`,
 						offset,
 						owner !== undefined,
 					);
@@ -289,12 +284,7 @@ const fieldsOf =
 			const child = /^([\w%]+)\.[\w%]+$/.exec(
 				list.values.get("relatedList") ?? "",
 			)?.[1];
-			emit(
-				"field",
-				`${child ?? UNKNOWN_OWNER}.${value}`,
-				offset,
-				child !== undefined,
-			);
+			emit("field", `${child ?? "*"}.${value}`, offset, child !== undefined);
 		}
 	};
 
@@ -350,12 +340,7 @@ const flow: Reader = (text, _path, emit) => {
 
 	for (const { value, offset, node } of pending) {
 		const object = node.values.get("object");
-		emit(
-			"field",
-			`${object ?? UNKNOWN_OWNER}.${value}`,
-			offset,
-			object !== undefined,
-		);
+		emit("field", `${object ?? "*"}.${value}`, offset, object !== undefined);
 	}
 };
 
@@ -375,7 +360,7 @@ const flexipage: Reader = (text, _path, emit) => {
 		} else if (tag === "fieldItem" && value.startsWith("Record.")) {
 			emit(
 				"field",
-				`${object ?? UNKNOWN_OWNER}.${value.slice(7)}`,
+				`${object ?? "*"}.${value.slice(7)}`,
 				offset + 7,
 				object !== undefined && !value.slice(7).includes("."),
 			);
@@ -525,7 +510,7 @@ const record: Reader = (text, path, emit) => {
 			const parts = value.split(".");
 			emit(
 				"field",
-				`${parts.length === 2 ? parts[0] : UNKNOWN_OWNER}.${parts[parts.length - 1]}`,
+				`${parts.length === 2 ? parts[0] : "*"}.${parts[parts.length - 1]}`,
 				offset + value.length - parts[parts.length - 1].length,
 				false,
 			);

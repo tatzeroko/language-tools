@@ -2,14 +2,12 @@
  * The package's public names. Core is private to this repository, so each
  * name is here because something outside the package uses it: the language
  * server, the TypeScript plugin's tests, or the scripts in experiments/.
- * Core's own tests import what they test from its module.
+ * Core's own tests import any other name from the module that defines it.
  */
 
-// Apex internals that the scripts in experiments/ measure.
 export { extractApexFacts } from "./apex/facts";
 export { SymbolPool } from "./apex/symbol-pool";
 export { FileResolver } from "./index/infer";
-// Components and metadata, as the language server reads them.
 export { lwcImports } from "./lwc/facts";
 export {
 	completeInTemplate,
@@ -22,9 +20,7 @@ export {
 	namedKindOf,
 	namedUsesInMarkup,
 } from "./metadata/named";
-// Indexing a workspace and asking questions of it.
 export { SemanticWorkspace, type Span } from "./semantic";
-// Declarations for TypeScript.
 export {
 	expandTypings,
 	generateTypings,

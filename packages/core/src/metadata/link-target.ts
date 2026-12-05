@@ -25,23 +25,6 @@ export type LinkKind =
  */
 export type LinkTarget = `${LinkKind}:${string}`;
 
-/** Stands for the owner of a method or field the text names without it. */
-export const UNKNOWN_OWNER = "*";
-
-/** The target of a name of a kind: `class:Name`. */
-export const linkTarget = (kind: LinkKind, name: string): LinkTarget =>
-	`${kind}:${name}`;
-
-/**
- * The target of a name qualified by its owner or namespace:
- * `method:Class.name`, `field:Object.Field`, `label:namespace.name`.
- */
-export const qualifiedTarget = (
-	kind: "method" | "field" | NamedKind,
-	qualifier: string,
-	name: string,
-): LinkTarget => `${kind}:${qualifier}.${name}`;
-
 /** The kind and name a target joins. */
 export function parseLinkTarget(target: LinkTarget): {
 	readonly kind: LinkKind;
@@ -49,7 +32,7 @@ export function parseLinkTarget(target: LinkTarget): {
 } {
 	const colon = target.indexOf(":");
 	return {
-		// The part before the first colon is the kind the target was built with.
+		// A target is typed `${LinkKind}:…`, so the part before the first colon is one.
 		kind: target.slice(0, colon) as LinkKind,
 		name: target.slice(colon + 1),
 	};

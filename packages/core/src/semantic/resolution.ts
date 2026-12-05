@@ -3,7 +3,7 @@ import { type ApexReference, FileResolver } from "../index/infer";
 import { type SoqlPlace, soqlAt } from "../index/soql";
 import { type LwcImport, propertyOfAttribute } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
-import { parseLinkTarget, UNKNOWN_OWNER } from "../metadata/link-target";
+import { parseLinkTarget } from "../metadata/link-target";
 import { metadataKind, metadataLinks } from "../metadata/links";
 import {
 	labelUsesInApex,
@@ -148,7 +148,7 @@ export function symbolsAt(
 
 		for (const attribute of tag.attributes) {
 			if (isWithin(attribute, attribute.name.length)) {
-				return apiOf(indexes, tag.module, attribute.name, project);
+				return apiOf(indexes.lwc, tag.module, attribute.name, project);
 			}
 		}
 	}
@@ -223,7 +223,7 @@ function linkSymbols(
 		case "field": {
 			const separator = name.indexOf(".");
 			const object = name.slice(0, separator);
-			if (object === UNKNOWN_OWNER) {
+			if (object === "*") {
 				return [];
 			}
 
@@ -468,7 +468,7 @@ export function toSymbol(
 
 /** The `@api` member an attribute of a component's tag sets. */
 function apiOf(
-	{ lwc }: WorkspaceIndexes,
+	lwc: LwcIndex,
 	module: string,
 	attribute: string,
 	project: SalesforceProject,

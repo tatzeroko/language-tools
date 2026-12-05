@@ -33,7 +33,8 @@ export type { Reference, ReferenceReport, Relation, Span } from "./types";
  * The workspace owns the model and one index per kind of source, and it
  * decides which index takes a file. Questions are answered by the modules
  * beside it, which read the indexes and keep no state between questions.
- * Paths may be given in any form; they are normalised here.
+ * Questions, `update` and `remove` accept paths in any form; `resolver`
+ * passes its path on unchanged.
  */
 export class SemanticWorkspace implements WorkspaceIndexes {
 	/** Only `setModel` replaces it, so that the indexes always share it. */
@@ -183,7 +184,7 @@ export class SemanticWorkspace implements WorkspaceIndexes {
 
 	/**
 	 * Resolves names in one Apex file's text, with SObject fields and types
-	 * answered from the workspace's objects. The path is used as given.
+	 * answered from the workspace's objects. The path is not normalised.
 	 */
 	resolver(file: string, text: string): FileResolver {
 		return createResolver(this, file, text);
