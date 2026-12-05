@@ -81,7 +81,11 @@ const SIGNATURES: Record<string, string> = {
 /** Members that are accessed without a call. */
 const PROPERTIES = new Set(["fields", "fieldsets"]);
 
-const TABLE = new Map<string, ReadonlyMap<string, string>>();
+/**
+ * `SIGNATURES` parsed once at load: receiver key to lower-case member name to
+ * result type. A leading `.` marks a property and is dropped from the name.
+ */
+const RETURN_TYPES = new Map<string, ReadonlyMap<string, string>>();
 for (const [receiver, groups] of Object.entries(SIGNATURES)) {
 	const members = new Map<string, string>();
 	for (const group of groups.split("; ")) {
@@ -91,34 +95,58 @@ for (const [receiver, groups] of Object.entries(SIGNATURES)) {
 			members.set(entry.replace(/^\./, ""), result);
 		}
 	}
-	TABLE.set(receiver, members);
+	RETURN_TYPES.set(receiver, members);
 }
 
-const key = (type: string) =>
+/** A type name as `SIGNATURES` spells receivers. */
+const receiverKey = (type: string) =>
 	type.toLowerCase().replace(/^(?:system|schema)\./, "");
 
 /** Whether a name can be a platform class used for static calls. */
-export const isPlatformClass = (name: string) => TABLE.has(key(name));
+export const isPlatformClass = (name: string) =>
+	RETURN_TYPES.has(receiverKey(name));
 
+/**
+ * Whether a type name has a suffix only SObjects carry (custom objects, events,
+ * metadata types, shares, history and the like). Standard objects such as
+ * `Account` have no suffix and are not recognised here.
+ */
 export const isSObjectName = (type: string) =>
 	/__(?:c|e|mdt|b|x|share|history|feed|changeevent)$/i.test(type);
 
-/** Type of a platform member, or undefined when not known for certain. */
+/**
+ * Type of a platform member, or undefined when not known for certain.
+ *
+ * A call never matches `fields` or `fieldsets`, and a non-call matches only
+ * those two. When the receiver has no entry, or its entry lacks the member,
+ * the lookup falls back to the members every SObject has when `isSObject` is
+ * set or its name has an SObject suffix, and otherwise to those of
+ * `Exception` when its name ends in `Exception`.
+ */
 export function platformMember(
 	receiver: string,
 	name: string,
 	isCall: boolean,
 	isSObject: boolean,
 ): string | undefined {
-	const type = key(receiver);
-	const member = name.toLowerCase();
-	const known = isCall !== PROPERTIES.has(member);
-	if (!known) return undefined;
-	const own = TABLE.get(type)?.get(member);
-	if (own) return own;
-	if (isSObject || isSObjectName(type))
-		return TABLE.get("sobject")?.get(member);
-	return /^\w*exception$/.test(type)
-		? TABLE.get("exception")?.get(member)
+	const receiverType = receiverKey(receiver);
+	const memberName = name.toLowerCase();
+
+	const isRightAccessForm = isCall !== PROPERTIES.has(memberName);
+	if (!isRightAccessForm) {
+		return undefined;
+	}
+
+	const declared = RETURN_TYPES.get(receiverType)?.get(memberName);
+	if (declared) {
+		return declared;
+	}
+
+	if (isSObject || isSObjectName(receiverType)) {
+		return RETURN_TYPES.get("sobject")?.get(memberName);
+	}
+
+	return /^\w*exception$/.test(receiverType)
+		? RETURN_TYPES.get("exception")?.get(memberName)
 		: undefined;
 }

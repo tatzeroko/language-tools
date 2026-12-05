@@ -37,7 +37,7 @@ Lessons the tests now hold:
 | Change its answers from an extension | no | `registerLspMiddleware`: hover, completion, definition, references, diagnostics and more |
 | Own compiler process with file system callbacks | yes (`typescript/unstable`) | yes (`typescript/sync`), incompatible API |
 
-`experiments/ts7-overlay` runs the last row with an **unmodified** `jsconfig.json` and no files: all
+`experiments/ts7-overlay` (archived: see [research](../research/README.md)) runs the last row with an **unmodified** `jsconfig.json` and no files: all
 declarations and an adjusted config come from memory. The result equals tsserver's on both versions.
 On NPSP: 134 ms to open and check, 113 MB for the compiler process.
 

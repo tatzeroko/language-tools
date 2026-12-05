@@ -1,90 +1,150 @@
 name: Release extensions
 
+# A tag `extension-X.Y.Z` on main publishes version X.Y.Z of the VS Code
+# extension. The VSIX is built once, from the tagged revision with the frozen
+# lockfile and the workspace's own packages (scripts/package-vsix.mjs); the
+# same file, checked by its SHA-256, is tested on three systems and then
+# published. Nothing is fetched from npm by version range.
+#
+# Run it by hand (workflow_dispatch) for a dry run: build and test only.
+
 on:
   push:
     tags:
       - 'extension-*'
-      
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Extension version for the dry run (MAJOR.MINOR.PATCH)
+        required: true
+        default: 0.0.0
+
 permissions: {}
 
+concurrency:
+  group: release-extension
+  cancel-in-progress: false
+
 jobs:
-  deploy:
+  build:
     # Safety guard: only release from the canonical repository.
     if: github.repository == 'tatzeroko/tatzeroko'
-    name: Release Extensions
+    name: Build VSIX
     runs-on: ubuntu-latest
-
     permissions:
-      contents: write
-
+      contents: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
     steps:
       - uses: actions/checkout@v6
-
-      # ------------------------------------------------------------
-      # Node + pnpm setup
-      # ------------------------------------------------------------
+        with:
+          fetch-depth: 0
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: pnpm
-          registry-url: https://registry.npmjs.org
 
-      # ------------------------------------------------------------
-      # Install dependencies and build packages
-      # ------------------------------------------------------------
-      - name: Install dependencies (pnpm)
-        run: pnpm install --frozen-lockfile
-      - name: Build all packages
-        run: pnpm build
-
-      # ------------------------------------------------------------
-      # Set VS Code extension version
-      #
-      # The extension version is derived from the git tag:
-      # extension-1.2.3  -> version: 1.2.3
-      #
-      # This keeps marketplace versions aligned with git tags
-      # without relying on package.json values.
-      # ------------------------------------------------------------
-      - name: Prepare VS Code extension version
-        working-directory: ./packages/tatzeroko-vscode
+      - name: Version from the tag, or the dry run's input
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          npm install -g json
-          VERSION="${GITHUB_REF#refs/tags/extension-}"
-          json -I -f package.json -e "this.version='$VERSION'"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            VERSION="${GITHUB_REF#refs/tags/extension-}"
+            # A release comes from main.
+            git merge-base --is-ancestor HEAD origin/main
+          else
+            VERSION="$INPUT_VERSION"
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      # ------------------------------------------------------------
-      # Prepare isolated extension install
-      #
-      # Workspace files are intentionally removed so that npm
-      # resolves dependencies exactly as end users would.
-      #
-      # This prevents pnpm workspace linking from hiding:
-      # - missing files
-      # - incorrect exports
-      # - runtime dependency issues
-      # ------------------------------------------------------------
-      - name: Prepare isolated install
-        working-directory: ./packages/tatzeroko-vscode
+      - run: pnpm install --frozen-lockfile
+
+      - name: Package
+        id: package
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
         run: |
-          rm -rf node_modules
-          rm ../../pnpm-workspace.yaml ../../pnpm-lock.yaml ../../package.json
+          node scripts/package-vsix.mjs --version "$VERSION" --out "vsix/tatzeroko-vscode-$VERSION.vsix"
+          echo "sha256=$(cut -d' ' -f1 "vsix/tatzeroko-vscode-$VERSION.vsix.sha256")" >> "$GITHUB_OUTPUT"
 
-          npm pkg set dependencies.@tatzeroko/language-server="*"
-          npm pkg set dependencies.@tatzeroko/typescript-plugin="*"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: vsix/
+          retention-days: 30
 
-          npm install
+  test:
+    needs: build
+    name: Test VSIX
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+          path: vsix/
+      - name: Same file as built
+        shell: bash
+        env:
+          VSIX: vsix/tatzeroko-vscode-${{ needs.build.outputs.version }}.vsix
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
+        run: node -e 'const h=require("crypto").createHash("sha256").update(require("fs").readFileSync(process.env.VSIX)).digest("hex"); if(h!==process.env.EXPECTED){console.error(h);process.exit(1)}'
+      - run: pnpm --filter tatzeroko-vscode test:compile
+      - if: runner.os == 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        run: xvfb-run -a node scripts/vscode-test.mjs default --vsix "../../vsix/tatzeroko-vscode-${{ needs.build.outputs.version }}.vsix"
+      - if: runner.os != 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        shell: bash
+        run: node scripts/vscode-test.mjs default --vsix "../../vsix/tatzeroko-vscode-${{ needs.build.outputs.version }}.vsix"
 
-      # ------------------------------------------------------------
-      # Publish extension to VS Code Marketplace
-      #
-      # This publishes the extension version defined above using
-      # the official vsce CLI and marketplace token.
-      # ------------------------------------------------------------
-      - name: Publish to VS Code Marketplace
-        working-directory: ./packages/tatzeroko-vscode
+  publish:
+    needs: [build, test]
+    if: github.event_name == 'push'
+    name: Publish VSIX
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # Only for the pinned vsce.
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+          path: vsix/
+      - name: Publish the tested file to the Marketplace
         env:
           VSCE_TOKEN: ${{ secrets.VSCE_TOKEN }}
+          VSIX: vsix/tatzeroko-vscode-${{ needs.build.outputs.version }}.vsix
+          EXPECTED: ${{ needs.build.outputs.sha256 }}
         run: |
-          npx vsce publish -p "$VSCE_TOKEN"
+          echo "$EXPECTED  $VSIX" | sha256sum --check
+          packages/tatzeroko-vscode/node_modules/.bin/vsce publish --packagePath "$VSIX" -p "$VSCE_TOKEN"
+      - name: Attach it to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "$TAG" --notes "See packages/tatzeroko-vscode/CHANGELOG.md."
+          gh release upload "$TAG" vsix/* --clobber

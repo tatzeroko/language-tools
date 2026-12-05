@@ -11,7 +11,6 @@ How the pieces fit at run time. The reasons behind them are in
 | `packages/language-server` (`@tatzeroko/language-server`) | npm | An LSP server over core: definitions, references, hover, completion, file watching, routing beside Salesforce's servers, the status request, typings for the plugin, answers for TypeScript 7. Ships one bundle, `dist/index.js`. |
 | `packages/typescript-plugin` (`@tatzeroko/typescript-plugin`) | npm | A tsserver plugin that serves the typed declarations (`@salesforce/apex/…`, labels, schema, …) from memory. |
 | `packages/tatzeroko-vscode` | Marketplace | The extension: starts the server, hands typings to the plugin, adds the status command and the TypeScript 7 middleware. |
-| `packages/apex-multiproject-poc` | no | An experiment with Salesforce's Apex server per project ([decision 3](decisions/0003-apex-language-server.md)). Not shipped. |
 
 The extension's VSIX carries the server and the plugin from the workspace, not
 from npm (`scripts/package-vsix.mjs`), so the extension and the npm packages of
@@ -85,8 +84,10 @@ imports, and replaces hovers that fell back to `any`.
   each in a throw-away profile: `default`; `coexistence` (Salesforce's Apex and
   LWC extensions); `native` (TypeScript 7). `--vsix` runs a suite against an
   installed VSIX.
-- CI: units and `default` on three systems; the VSIX built once and tested
-  installed on three systems; `coexistence` and `native` on pull requests that
-  touch sources and on `develop/next`.
+- CI (`ci.yml`, every pull request and `main`): lint, build, typecheck, unit
+  tests, packed npm packages, and the VSIX tested installed with `default` on
+  Linux. `verify.yml`, by hand before a release: four systems, `default` on
+  macOS and Windows, `coexistence`, `native` and accuracy. See
+  [releasing](releasing.md).
 - Accuracy on public projects: `experiments/accuracy.mjs` (floors in CI) and
   `experiments/oracle/` (independent checkers).

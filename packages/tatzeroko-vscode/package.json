@@ -62,9 +62,7 @@
 		"test": "pnpm run test:compile && node scripts/vscode-test.mjs default",
 		"test:native": "pnpm run test:compile && node scripts/vscode-test.mjs native",
 		"test:coexistence": "pnpm run test:compile && node scripts/vscode-test.mjs coexistence",
-		"test:isolation": "node --test scripts/isolation.test.mjs",
-		"test:lwc-completion": "pnpm run test:compile && node scripts/vscode-test.mjs lwc-completion",
-		"test:apex-cross": "pnpm run test:compile && node scripts/vscode-test.mjs apex-cross"
+		"test:isolation": "node --test scripts/isolation.test.mjs"
 	},
 	"dependencies": {
 		"@tatzeroko/language-server": "workspace:*",

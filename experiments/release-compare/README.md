@@ -82,22 +82,19 @@ Options may also come from a JSON file (`--config file.json` with keys
 
 ## Building the candidate
 
-`build-candidate.mjs` mirrors `.github/workflows/release.yml` and
-`release.extensions.yml` in a copy of the working tree (tracked and untracked,
-not ignored, files), so the repository is never modified:
+`build-candidate.mjs` builds B in a copy of the working tree (tracked and
+untracked, not ignored, files) or of `--ref`, so the repository is never
+modified:
 
 1. `pnpm install --frozen-lockfile` (offline first)
-2. `pnpm exec changeset version` — the version bump the release PR would make
+2. `pnpm exec changeset version`: the version bump the release PR would make
    (`@tatzeroko/language-server` and `typescript-plugin` 0.2.0 → 0.3.0)
-3. `pnpm build`
-4. `pnpm pack` of the two npm packages (what `changeset publish` would publish)
-5. extension `version` set as the tag would set it
-6. workspace files removed, `npm install` in the extension folder
-7. `vsce package` (runs `vscode:prepublish`)
+3. `scripts/package-vsix.mjs`: the same build CI and
+   `release.extensions.yml` use (workspace packages, frozen lockfile,
+   `pnpm deploy`, `vsce package`)
 
-Deviations, all forced by "do not publish": step 6 installs the two packages
-from the packed tarballs (`file:`) rather than from the npm registry after
-publishing them, and step 7 packages instead of publishing. The build folder
+The only deviation from a release is that step 2 runs in the copy, where the
+release PR runs it on `main`. The build folder
 must not contain UUID-like path segments: npm masks them as `***` in
 `npm list --parseable`, which `vsce` reads, and the VSIX then lacks every file.
 The script checks that `dist/extension.js` is packaged and writes
@@ -139,7 +136,11 @@ Process names of other programs are never recorded.
    The readiness probe is the first Apex import probe, else schema import,
    child tag, Apex class reference. A non-empty answer that stays the same
    for 10 s ends the wait as *not ready* (0.2.0 answers Apex imports with its
-   virtual `.d.ts`, which never becomes the `.cls`). Then a *warm-up* waits,
+   virtual `.d.ts`, which never becomes the `.cls`). *Ready* is therefore a
+   feature-specific probe, "go to definition reaches the Apex source", not a
+   startup time: 0.2.0 started and answered, by design with its generated
+   declaration, so its *not ready* means it does not lead to source. Startup
+   time of 0.2.0 was not measured. Then a *warm-up* waits,
    up to 60 s, until VS Code's own services answer: a hover in an LWC file
    that no longer says `(loading...)` (tsserver's project is loaded; the
    syntax server answers completions earlier) and completion in a template
@@ -219,10 +220,33 @@ permissions, static resources, message channels, `@api` attribute navigation,
 custom metadata records, package aliases, Aura and Visualforce files); those
 have no probes yet, so this harness says nothing about them.
 
+## Reading the results
+
+Two kinds of numbers come out of this repository's benchmarks; keep them apart.
+
+- **Feature-specific probes** (this harness): each variant answers the same
+  positions, but the work behind an answer differs. A probe that resolves to a
+  real type makes tsserver check what that type depends on; a probe that fails
+  costs little. Memory and timing of A and B here therefore compare *different
+  workloads*: they show what using each version costs, not what a feature
+  costs. In particular, NPSP's tsserver at ~405 MB (A) against ~580 MB (B) is
+  not the cost of Tatzeroko's declarations.
+- **Equivalent-workload measurements** ([docs/research/tsserver-memory.md](../../docs/research/tsserver-memory.md)): the same
+  scripts, the same requests, one tsserver per variant, with and without the
+  plugin's declarations. These isolate the declarations' own cost: about
+  +22 MB RSS and +23 MB heap on NPSP (TypeScript 6.0.3).
+
+TypeScript's program for NPSP grows from 363 to about 1,356 files with the
+declarations. The extra files are the plugin's in-memory declarations (about
+890 one-line label and schema modules, about 100 Apex method modules and the
+shared files), not additional source files of the project.
+
 ## CI
 
-The harness is ready for a CI job; no workflow is added here. A job would look
-like this (Ubuntu, one at a time, results as an artifact):
+The VSIX this harness builds is the one CI tests (the `vscode` job in
+`.github/workflows/ci.yml`). The comparison itself is not in CI:
+
+a job would look like this (Ubuntu, one at a time, results as an artifact):
 
 ```yaml
   release-compare:

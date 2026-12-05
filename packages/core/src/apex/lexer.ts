@@ -2,8 +2,10 @@
 export const Kind = { Eof: 0, Ident: 1, Number: 2, String: 3 } as const;
 
 /**
- * Tokens of one file as parallel arrays. Comments and whitespace are dropped;
- * `doc[i]` is the index into `docs` of a doc comment directly before token i, or -1.
+ * Tokens of one file as parallel typed arrays, which avoid allocating one
+ * object per token. Comments and whitespace are not tokens; block
+ * comments are kept in `docs` so that a declaration can find its doc comment.
+ * The arrays may be longer than `count`; entries from `count` on are unused.
  */
 export type Tokens = {
 	readonly text: string;
@@ -11,20 +13,29 @@ export type Tokens = {
 	kind: Uint8Array;
 	start: Uint32Array;
 	end: Uint32Array;
-	/** Pairs of [token index, comment start, comment end], ascending by token index. */
+	/**
+	 * Every block comment as a flat run of triples [index of the token after
+	 * it, comment start, comment end], ascending by token index.
+	 */
 	docs: number[];
 };
 
-const isIdentStart = (c: number) =>
-	(c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c === 95 || c === 36;
-const isDigit = (c: number) => c >= 48 && c <= 57;
+const isIdentStart = (code: number) =>
+	(code >= 97 && code <= 122) ||
+	(code >= 65 && code <= 90) ||
+	code === 95 ||
+	code === 36;
+const isDigit = (code: number) => code >= 48 && code <= 57;
 
 /**
+ * Splits Apex source into tokens in one pass over character codes.
+ *
  * Never throws: unterminated strings end at the line break and unterminated
  * comments at end of file, so half-typed source still produces tokens.
  */
 export function tokenize(text: string): Tokens {
 	const length = text.length;
+	// A first guess of one token per four characters; the arrays double when full.
 	let capacity = Math.max(64, length >> 2);
 	let kind = new Uint8Array(capacity);
 	let start = new Uint32Array(capacity);
@@ -33,49 +44,55 @@ export function tokenize(text: string): Tokens {
 	let count = 0;
 	let i = 0;
 
-	const push = (k: number, from: number, to: number) => {
+	const push = (tokenKind: number, from: number, to: number) => {
 		if (count === capacity) {
 			capacity *= 2;
-			const k2 = new Uint8Array(capacity);
-			const s2 = new Uint32Array(capacity);
-			const e2 = new Uint32Array(capacity);
-			k2.set(kind);
-			s2.set(start);
-			e2.set(end);
-			kind = k2;
-			start = s2;
-			end = e2;
+			const grownKind = new Uint8Array(capacity);
+			const grownStart = new Uint32Array(capacity);
+			const grownEnd = new Uint32Array(capacity);
+			grownKind.set(kind);
+			grownStart.set(start);
+			grownEnd.set(end);
+			kind = grownKind;
+			start = grownStart;
+			end = grownEnd;
 		}
-		kind[count] = k;
+		kind[count] = tokenKind;
 		start[count] = from;
 		end[count] = to;
 		count++;
 	};
 
 	while (i < length) {
-		const c = text.charCodeAt(i);
-		if (c <= 32 || c === 0xfeff || c === 0xa0) {
+		const code = text.charCodeAt(i);
+		// Control characters, space, byte order mark and no-break space.
+		if (code <= 32 || code === 0xfeff || code === 0xa0) {
 			i++;
 			continue;
 		}
-		if (isIdentStart(c)) {
+
+		if (isIdentStart(code)) {
 			const from = i++;
 			while (i < length) {
-				const d = text.charCodeAt(i);
-				if (!isIdentStart(d) && !isDigit(d)) break;
+				const nextCode = text.charCodeAt(i);
+				if (!isIdentStart(nextCode) && !isDigit(nextCode)) {
+					break;
+				}
 				i++;
 			}
 			push(Kind.Ident, from, i);
 			continue;
 		}
-		if (c === 47) {
-			const next = text.charCodeAt(i + 1);
-			if (next === 47) {
-				const nl = text.indexOf("\n", i);
-				i = nl < 0 ? length : nl + 1;
+
+		// `//` and `/*`; a lone `/` falls through to punctuation.
+		if (code === 47) {
+			const nextCode = text.charCodeAt(i + 1);
+			if (nextCode === 47) {
+				const lineBreak = text.indexOf("\n", i);
+				i = lineBreak < 0 ? length : lineBreak + 1;
 				continue;
 			}
-			if (next === 42) {
+			if (nextCode === 42) {
 				const close = text.indexOf("*/", i + 2);
 				const to = close < 0 ? length : close + 2;
 				docs.push(count, i, to);
@@ -83,7 +100,9 @@ export function tokenize(text: string): Tokens {
 				continue;
 			}
 		}
-		if (c === 39) {
+
+		// String literals in single quotes; `'''` text blocks run to the next `'''`.
+		if (code === 39) {
 			const from = i;
 			if (text.startsWith("'''", i)) {
 				const close = text.indexOf("'''", i + 3);
@@ -91,32 +110,50 @@ export function tokenize(text: string): Tokens {
 			} else {
 				i++;
 				while (i < length) {
-					const d = text.charCodeAt(i);
-					if (d === 92) i += 2;
-					else if (d === 39) {
+					const nextCode = text.charCodeAt(i);
+					if (nextCode === 92) {
+						// A backslash escapes the character after it.
+						i += 2;
+					} else if (nextCode === 39) {
 						i++;
 						break;
-					} else if (d === 10) break;
-					else i++;
+					} else if (nextCode === 10) {
+						break;
+					} else {
+						i++;
+					}
 				}
-				if (i > length) i = length;
+				// An escape at end of file steps past it.
+				if (i > length) {
+					i = length;
+				}
 			}
 			push(Kind.String, from, i);
 			continue;
 		}
-		if (isDigit(c)) {
+
+		// Digits, then letters and digits (suffixes such as `L`), and a `.`
+		// only when a digit follows it.
+		if (isDigit(code)) {
 			const from = i++;
 			while (i < length) {
-				const d = text.charCodeAt(i);
-				if (isDigit(d) || isIdentStart(d)) i++;
-				else if (d === 46 && isDigit(text.charCodeAt(i + 1))) i++;
-				else break;
+				const nextCode = text.charCodeAt(i);
+				if (isDigit(nextCode) || isIdentStart(nextCode)) {
+					i++;
+				} else if (nextCode === 46 && isDigit(text.charCodeAt(i + 1))) {
+					i++;
+				} else {
+					break;
+				}
 			}
 			push(Kind.Number, from, i);
 			continue;
 		}
-		push(c < 128 ? c : 127, i, i + 1);
+
+		// Punctuation is its own character code; anything beyond ASCII is 127.
+		push(code < 128 ? code : 127, i, i + 1);
 		i++;
 	}
+
 	return { text, count, kind, start, end, docs };
 }

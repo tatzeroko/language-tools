@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
-	metadataKind,
 	metadataLinks,
 	parseProject,
 	SemanticWorkspace,
 	WorkspaceModel,
 } from "../src";
+import { metadataKind } from "../src/metadata/links";
 
 /** Links as `target written-text`, with ? when not certain. */
 const links = (path: string, text: string) =>

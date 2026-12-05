@@ -1,12 +1,8 @@
 import { describe, expect, it } from "vitest";
-import {
-	attributeOfProperty,
-	completeInTemplate,
-	LwcIndex,
-	parseProject,
-	propertyOfAttribute,
-	WorkspaceModel,
-} from "../src";
+import { completeInTemplate, parseProject, WorkspaceModel } from "../src";
+import { propertyOfAttribute } from "../src/lwc/facts";
+import { LwcIndex } from "../src/lwc/lwc-index";
+import { attributeOfProperty } from "../src/lwc/template-completion";
 
 const component = (cls: string, api: string[]) =>
 	`import { LightningElement, api } from "lwc";\nexport default class ${cls} extends LightningElement {\n${api.map((a) => `\t@api ${a};`).join("\n")}\n}\n`;

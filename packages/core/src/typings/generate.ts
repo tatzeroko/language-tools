@@ -20,6 +20,7 @@ export type ProjectTypings = {
 	readonly files: Readonly<Record<string, string>>;
 };
 
+/** The indexes declarations are generated from. */
 export type TypingInput = {
 	readonly model: WorkspaceModel;
 	readonly index: ApexIndex;
@@ -32,83 +33,129 @@ export type TypingInput = {
 /** Marks virtual paths. Must match the TypeScript plugin. */
 export const VIRTUAL_FOLDER = "/.tatzeroko-virtual/";
 
+/** Prefix of the modules through which components import Apex methods. */
 export const APEX_MODULE = "@salesforce/apex/";
 
+/** An importable Apex method and the module name a project imports it by. */
 type Method = {
 	readonly module: string;
 	readonly indexed: IndexedType;
 	readonly method: ApexMember;
 };
 
-/** Apex methods a project's components can import. First declaration wins. */
+/**
+ * Apex methods a project's components can import, sorted by module. When
+ * several declarations share a module, the project's own wins, then the first.
+ */
 export function importableMethods(
 	index: ApexIndex,
 	project: SalesforceProject,
 ): Method[] {
-	const out = new Map<string, Method>();
+	const methodsByModule = new Map<string, Method>();
 	for (const file of index.paths()) {
 		for (const indexed of index.typesIn(file)) {
 			for (const method of auraMethods(indexed.type)) {
 				const prefix = modulePrefix(project, indexed, method);
-				if (prefix === undefined) continue;
+				if (prefix === undefined) {
+					continue;
+				}
+
 				const module = `${APEX_MODULE}${prefix}${indexed.type.name}.${method.name}`;
-				const known = out.get(module);
+				const existing = methodsByModule.get(module);
 				const isOwn = indexed.unit?.project === project;
-				if (!known || (isOwn && known.indexed.unit?.project !== project))
-					out.set(module, { module, indexed, method });
+				if (
+					!existing ||
+					(isOwn && existing.indexed.unit?.project !== project)
+				) {
+					methodsByModule.set(module, { module, indexed, method });
+				}
 			}
 		}
 	}
-	return [...out.values()].sort((a, b) => (a.module < b.module ? -1 : 1));
+
+	return [...methodsByModule.values()].sort((left, right) =>
+		left.module < right.module ? -1 : 1,
+	);
 }
 
-/** Module prefix under which a project sees a method, or undefined if it cannot. */
+/**
+ * Module prefix under which a project sees a method, or undefined if it
+ * cannot. Its own namespace needs none; another namespace's method needs the
+ * namespace, and both it and its class must be global.
+ */
 function modulePrefix(
 	project: SalesforceProject,
 	{ unit, type }: IndexedType,
 	method: ApexMember,
 ): string | undefined {
-	if (!unit) return undefined;
+	if (!unit) {
+		return undefined;
+	}
+
 	const { namespace } = unit.project;
-	if (unit.project === project || namespace === project.namespace) return "";
-	const global =
+	if (unit.project === project || namespace === project.namespace) {
+		return "";
+	}
+
+	const isGlobal =
 		type.modifiers.includes("global") && method.modifiers.includes("global");
-	return namespace !== "" && global ? `${namespace}.` : undefined;
+	return namespace !== "" && isGlobal ? `${namespace}.` : undefined;
 }
 
+/**
+ * Declarations for the modules a project's components can import: Apex
+ * methods and the shapes they use, components, named metadata and imported
+ * schema. Named metadata and schema never replace a module already declared.
+ */
 export function generateTypings(
 	input: TypingInput,
 	project: SalesforceProject,
 ): ProjectTypings {
-	const out = `${project.root}${VIRTUAL_FOLDER}`;
+	const virtualFolder = `${project.root}${VIRTUAL_FOLDER}`;
 	const mapper = new ApexTypeMapper(input.index, input.sobjects);
 	const modules: Record<string, string> = {};
 	const files: Record<string, string> = {};
 	for (const method of importableMethods(input.index, project)) {
-		const file = `${out}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
+		const file = `${virtualFolder}apex/${method.module.slice(APEX_MODULE.length)}.d.ts`;
 		modules[method.module] = file;
 		renderMethod(file, method, mapper, files);
 	}
-	if (Object.keys(modules).length > 0)
-		renderShapes(`${out}shapes.d.ts`, mapper, files);
-	for (const [module, file] of input.lwc.components(project))
+
+	// Shapes are collected while methods render, so they are written after.
+	if (Object.keys(modules).length > 0) {
+		renderShapes(`${virtualFolder}shapes.d.ts`, mapper, files);
+	}
+
+	for (const [module, file] of input.lwc.components(project)) {
 		modules[module] = file;
+	}
+
 	const entries: NamedEntry[] = [];
-	const add = (entry: NamedEntry) => {
-		if (modules[entry.module] !== undefined) return;
+	const addNamedEntry = (entry: NamedEntry) => {
+		if (modules[entry.module] !== undefined) {
+			return;
+		}
+
 		modules[entry.module] =
-			`${out}${NAMED_FOLDER}${namedExport(entry.module)}.d.ts`;
+			`${virtualFolder}${NAMED_FOLDER}${namedExport(entry.module)}.d.ts`;
 		entries.push(entry);
 	};
-	for (const definition of input.named?.visible(project) ?? [])
-		add({
+	for (const definition of input.named?.visible(project) ?? []) {
+		addNamedEntry({
 			module: moduleOf(definition, definition.namespace),
 			type: NAMED_TYPES[definition.kind],
 			source: definition,
 			...(definition.value !== undefined ? { doc: definition.value } : {}),
 		});
-	for (const entry of schemaImports(input, project)) add(entry);
-	if (entries.length > 0) renderNamed(`${out}${NAMED_FILE}`, entries, files);
+	}
+	for (const entry of schemaImports(input, project)) {
+		addNamedEntry(entry);
+	}
+
+	if (entries.length > 0) {
+		renderNamed(`${virtualFolder}${NAMED_FILE}`, entries, files);
+	}
+
 	return { root: project.root, modules, files };
 }
 
@@ -118,9 +165,13 @@ export function generateTypings(
  * consumers make it themselves: see `namedStub`.
  */
 export const NAMED_FILE = "named.d.ts";
+/** Folder of the named modules' re-export files, beside `NAMED_FILE`. */
 export const NAMED_FOLDER = "named/";
 
-/** Name of a module's declaration in the named file. Names never hold `$`. */
+/**
+ * Name of a module's declaration in the named file: `/` becomes `$` and `.`
+ * becomes `$$`. Names never hold `$`, so no two modules share one.
+ */
 export const namedExport = (module: string) =>
 	module
 		.slice("@salesforce/".length)
@@ -129,6 +180,7 @@ export const namedExport = (module: string) =>
 /** The text of a module's file in the named folder, or undefined for others. */
 export function namedStub(file: string): string | undefined {
 	const match = /\/named\/([\w$]+)\.d\.ts$/.exec(file);
+
 	return match && file.includes(`${VIRTUAL_FOLDER}${NAMED_FOLDER}`)
 		? `export { ${match[1]} as default } from "../named";\n`
 		: undefined;
@@ -139,19 +191,25 @@ export function expandTypings(typings: ProjectTypings): ProjectTypings {
 	const files = { ...typings.files };
 	for (const file of Object.values(typings.modules)) {
 		const stub = files[file] === undefined ? namedStub(file) : undefined;
-		if (stub !== undefined) files[file] = stub;
+		if (stub !== undefined) {
+			files[file] = stub;
+		}
 	}
+
 	return { ...typings, files };
 }
 
 /** Valid Apex method names that cannot name a JavaScript constant. */
-const RESERVED = new Set(
+const RESERVED_WORDS = new Set(
 	"arguments await case const debugger default delete enum eval export function import in let package typeof var void with yield".split(
 		" ",
 	),
 );
 
-/** Collects text and the positions of mapped names within it. */
+/**
+ * Collects a declaration file's lines and the positions of mapped names within
+ * them, then writes the file and its declaration map.
+ */
 class Writer {
 	private readonly lines: string[] = [];
 	private readonly mappings: Mapping[] = [];
@@ -162,6 +220,7 @@ class Writer {
 		this.lines.push(...text.split("\n"));
 	}
 
+	/** A line holding `name`, which leads to `source`. */
 	mapped(
 		before: string,
 		name: string,
@@ -170,17 +229,23 @@ class Writer {
 		/** Offsets into `after` that lead to the same place. */
 		also: ReadonlyArray<number> = [],
 	) {
-		const after_ = before.length + name.length;
-		for (const column of [before.length, ...also.map((at) => after_ + at)])
+		const nameEnd = before.length + name.length;
+		for (const column of [
+			before.length,
+			...also.map((offsetInAfter) => nameEnd + offsetInAfter),
+		]) {
 			this.mappings.push({
 				generated: { line: this.lines.length, column },
 				source: path.posix.relative(path.posix.dirname(this.file), source.file),
 				original: source.position,
 				length: name.length,
 			});
+		}
+
 		this.lines.push(before + name + after);
 	}
 
+	/** Adds the file and its map to `files`, under the writer's path. */
 	finish(files: Record<string, string>) {
 		const base = path.posix.basename(this.file);
 		files[this.file] =
@@ -189,31 +254,43 @@ class Writer {
 	}
 }
 
+/**
+ * One method's module: a default export that can be called with its
+ * parameters, or used with `@wire`, whose configuration may also hold reactive
+ * strings.
+ */
 function renderMethod(
-	path_: string,
+	declarationFile: string,
 	{ indexed: { file }, method }: Method,
 	mapper: ApexTypeMapper,
 	files: Record<string, string>,
 ) {
-	const writer = new Writer(path_);
-	const types = method.params.map(
+	const writer = new Writer(declarationFile);
+	const parameters = method.params.map(
 		(param) => [param.name, mapper.parameter(param.type, file)] as const,
 	);
-	const list = (render: (type: string) => string) =>
-		types.map(([name, type]) => `${name}?: ${render(type)}`).join("; ");
-	const call = list((type) => `${type} | null`);
+	const renderParameters = (render: (type: string) => string) =>
+		parameters.map(([name, type]) => `${name}?: ${render(type)}`).join("; ");
+	const callParameters = renderParameters((type) => `${type} | null`);
 	// A reactive "$property" is a string whatever it refers to, and legacy
 	// decorators cannot tell which property that is.
-	const wire = list((type) =>
+	const wireParameters = renderParameters((type) =>
 		type === "string" ? "string | null" : `${type} | string | null`,
 	);
+
 	writer.line('import type * as _ from "../shapes";');
 	const { exposed } = method;
-	if (exposed?.docText)
+	if (exposed?.docText) {
 		writer.line(renderApexDocBlock(exposed.docText).trimEnd());
-	const name = RESERVED.has(method.name) ? `${method.name}_` : method.name;
+	}
+	const name = RESERVED_WORDS.has(method.name)
+		? `${method.name}_`
+		: method.name;
+	const callParameterList = callParameters
+		? `params: { ${callParameters} }`
+		: "params?: {}";
 	// Callable, and constructable because that is what `@wire` accepts.
-	const signatures = `: { (${call ? `params: { ${call} }` : "params?: {}"}): Promise<${mapper.map(method.type, file)}>; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wire} }> };`;
+	const signatures = `: { (${callParameterList}): Promise<${mapper.map(method.type, file)}>; new (callback: (value: any) => void, context?: any): _.ApexWire<{ ${wireParameters} }> };`;
 	writer.mapped(
 		"declare const ",
 		name,
@@ -243,10 +320,13 @@ type NamedEntry = {
 	readonly doc?: string;
 };
 
-const SCHEMA_MODULE = "@salesforce/schema/";
+/** Prefix of the modules through which components import objects and fields. */
+export const SCHEMA_MODULE = "@salesforce/schema/";
+
+/** What a schema import of a field is at run time. */
 const SCHEMA_FIELD =
 	"{ readonly fieldApiName: string; readonly objectApiName: string }";
-
+/** What a schema import of an object is at run time. */
 const SCHEMA_OBJECT = "{ readonly objectApiName: string }";
 
 /**
@@ -259,39 +339,56 @@ function* schemaImports(
 	input: TypingInput,
 	project: SalesforceProject,
 ): Generator<NamedEntry> {
+	// A file inside the project, so names resolve as the project sees them.
 	const from = `${project.root}/_`;
-	const seen = new Set<string>();
+	const seenModules = new Set<string>();
 	for (const file of input.lwc.paths()) {
-		if (input.model.projectOf(file) !== project) continue;
+		if (input.model.projectOf(file) !== project) {
+			continue;
+		}
+
 		for (const { module } of input.lwc.entry(file)?.imports ?? []) {
-			if (!module.startsWith(SCHEMA_MODULE) || seen.has(module)) continue;
-			seen.add(module);
-			const [object, ...path] = module.slice(SCHEMA_MODULE.length).split(".");
-			if (path.length === 0) {
-				const file = input.sobjects.object(object, from)?.file;
-				if (file)
+			if (!module.startsWith(SCHEMA_MODULE) || seenModules.has(module)) {
+				continue;
+			}
+
+			seenModules.add(module);
+			const [object, ...fieldPath] = module
+				.slice(SCHEMA_MODULE.length)
+				.split(".");
+			if (fieldPath.length === 0) {
+				const objectFile = input.sobjects.object(object, from)?.file;
+				if (objectFile) {
 					yield {
 						module,
 						type: SCHEMA_OBJECT,
-						source: { file, position: { line: 0, column: 0 } },
+						source: { file: objectFile, position: { line: 0, column: 0 } },
 						doc: `\`${object}\`: object`,
 					};
+				}
 				continue;
 			}
+
+			// Each field but the last is a relationship to the next object.
 			let current = object;
 			let field: ReturnType<SObjectIndex["field"]>;
-			for (const name of path) {
+			for (const name of fieldPath) {
 				field = input.sobjects.field(current, name, from);
-				if (!field) break;
+				if (!field) {
+					break;
+				}
+
 				current = input.sobjects.target(field, from);
 			}
-			if (field && path.length > 0)
+
+			if (field && fieldPath.length > 0) {
 				yield {
 					module,
 					type: SCHEMA_FIELD,
 					source: field,
-					doc: `\`${[object, ...path].join(".")}\`: ${fieldKind(field)}`,
+					doc: `\`${[object, ...fieldPath].join(".")}\`: ${fieldKind(field)}`,
 				};
+			}
 		}
 	}
 }
@@ -304,20 +401,22 @@ export function fieldKind(
 	return field.referenceTo ? `${kind} to ${field.referenceTo}` : kind;
 }
 
+/** The named file: one exported constant per entry, with its doc. */
 function renderNamed(
-	path_: string,
+	declarationFile: string,
 	entries: ReadonlyArray<NamedEntry>,
 	files: Record<string, string>,
 ) {
-	const writer = new Writer(path_);
+	const writer = new Writer(declarationFile);
 	for (const entry of entries) {
 		if (entry.doc !== undefined) {
 			// A comment cannot contain its own end.
-			const text = entry.doc.replace(/\*\//g, "*\\/").split("\n");
+			const docLines = entry.doc.replace(/\*\//g, "*\\/").split("\n");
 			writer.line(
-				["/**", ...text.map((line) => ` * ${line}`), " */"].join("\n"),
+				["/**", ...docLines.map((line) => ` * ${line}`), " */"].join("\n"),
 			);
 		}
+
 		writer.mapped(
 			"export declare const ",
 			namedExport(entry.module),
@@ -328,12 +427,16 @@ function renderNamed(
 	writer.finish(files);
 }
 
+/**
+ * The shapes file: the interfaces every method module refers to as `_.Name`,
+ * and the shapes the mapper collected.
+ */
 function renderShapes(
-	path_: string,
+	declarationFile: string,
 	mapper: ApexTypeMapper,
 	files: Record<string, string>,
 ) {
-	const writer = new Writer(path_);
+	const writer = new Writer(declarationFile);
 	writer.line('import type * as _ from "./shapes";');
 	writer.line(
 		"export interface ApexWire<Config> { update(config: Config, context?: any): void; connect(): void; disconnect(): void }",
@@ -342,13 +445,14 @@ function renderShapes(
 	for (const shape of mapper.allShapes()) {
 		const base = shape.base ? ` extends _.${shape.base}` : "";
 		writer.line(`export interface ${shape.name}${base} {`);
-		for (const field of shape.fields)
+		for (const field of shape.fields) {
 			writer.mapped(
 				"\t",
 				field.name,
 				`${field.optional ? "?" : ""}: ${field.type};`,
 				field,
 			);
+		}
 		writer.line("}");
 	}
 	writer.finish(files);

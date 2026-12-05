@@ -1,22 +1,25 @@
 name: CI
 
+# Every pull request and every commit on main. Broader checks (other systems,
+# Salesforce's extensions, TypeScript 7, public projects) are in verify.yml.
 on:
   pull_request:
   push:
     branches:
       - main
-      - develop/next
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   checks:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -30,53 +33,16 @@ jobs:
       - run: pnpm build
       - run: pnpm typecheck
       - run: pnpm test
-
-  # Installs the packed packages the way users do. 0.2.0 shipped a parser that
-  # only loaded on Linux x64, which no single-platform job can notice.
-  install:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm -r --filter "@tatzeroko/*" --if-present run build
-      - run: pnpm test
+      - run: pnpm --filter tatzeroko-vscode test:isolation
+      # The npm packages, packed and installed outside the workspace.
       - run: node scripts/smoke-packages.mjs
 
-  # Through scripts/vscode-test.mjs, which refuses to start VS Code without
-  # a throwaway profile, extensions folder and home.
+  # The VSIX, built as the release builds it, installed into a throwaway VS Code
+  # and tested there; the source tree is not loaded. Kept as an artifact for
+  # trying a change by hand.
   vscode:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v6
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm build
-      - run: pnpm --filter tatzeroko-vscode test:isolation
-      - if: runner.os == 'Linux'
-        run: xvfb-run -a pnpm --filter tatzeroko-vscode test
-      - if: runner.os != 'Linux'
-        run: pnpm --filter tatzeroko-vscode test
-
-  # Resolution accuracy on pinned public projects; see experiments/accuracy.mjs.
-  accuracy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v4
@@ -85,5 +51,12 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @tatzeroko/core build
-      - run: node experiments/accuracy.mjs "$RUNNER_TEMP/corpora"
+      - run: node scripts/package-vsix.mjs --version 0.0.0 --out vsix/tatzeroko-vscode.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: vsix/
+          retention-days: 7
+      - run: pnpm --filter tatzeroko-vscode test:compile
+      - working-directory: packages/tatzeroko-vscode
+        run: xvfb-run -a node scripts/vscode-test.mjs default --vsix ../../vsix/tatzeroko-vscode.vsix

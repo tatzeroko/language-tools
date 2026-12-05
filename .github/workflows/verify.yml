@@ -1,0 +1,112 @@
+name: Verify
+
+# Broader checks, run by hand before a release (Actions > Verify > Run
+# workflow), or for a change that touches what they cover. Some depend on other
+# publishers' current releases (Salesforce's extensions, TypeScript 7), so a
+# failure here may come from outside this repository.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Unit tests and the packed npm packages on every system the packages run
+  # on. 0.2.0 shipped a parser that only loaded on Linux x64.
+  install:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r --filter "@tatzeroko/*" --if-present run build
+      - run: pnpm test
+      - run: node scripts/smoke-packages.mjs
+
+  vsix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: node scripts/package-vsix.mjs --version 0.0.0 --out vsix/tatzeroko-vscode.vsix
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: vsix/
+          retention-days: 7
+
+  # One VSIX: on the systems CI does not cover, beside Salesforce's Apex and
+  # LWC extensions, and with TypeScript 7.
+  vscode:
+    needs: vsix
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-latest, suite: default }
+          - { os: windows-latest, suite: default }
+          - { os: ubuntu-latest, suite: coexistence }
+          - { os: ubuntu-latest, suite: native }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      # Salesforce's Apex extension needs a JDK.
+      - if: matrix.suite == 'coexistence'
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: vsix
+          path: vsix/
+      - run: pnpm --filter tatzeroko-vscode test:compile
+      - if: runner.os == 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        run: xvfb-run -a node scripts/vscode-test.mjs ${{ matrix.suite }} --vsix ../../vsix/tatzeroko-vscode.vsix
+      - if: runner.os != 'Linux'
+        working-directory: packages/tatzeroko-vscode
+        shell: bash
+        run: node scripts/vscode-test.mjs ${{ matrix.suite }} --vsix ../../vsix/tatzeroko-vscode.vsix
+
+  # Resolution accuracy on pinned public projects, with floors that may only
+  # be tightened; see experiments/accuracy.mjs.
+  accuracy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @tatzeroko/core build
+      - run: node experiments/accuracy.mjs "$RUNNER_TEMP/corpora"

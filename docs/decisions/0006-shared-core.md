@@ -16,7 +16,7 @@ Status: **proposal**, for the comparison with the CLI. Nothing has moved between
 | Output | `typings/*` (declarations and maps) | how they are delivered |
 
 Above it sit three presentations: the language server, the TypeScript plugin (memory only) and the TypeScript 7
-overlay. Agent queries in `experiments/agent-query` would be a fourth. Each is a few hundred lines.
+overlay. Agent queries (decision 5) would be a fourth. Each is a few hundred lines.
 
 ## Proposal
 

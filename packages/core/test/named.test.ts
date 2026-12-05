@@ -3,15 +3,14 @@ import {
 	expandTypings,
 	generateTypings,
 	labelUsesInApex,
-	namedDefinitions,
-	namedModule,
-	namedStub,
 	namedUsesInMarkup,
 	parseProject,
 	SemanticWorkspace,
 	type Span,
 	WorkspaceModel,
 } from "../src";
+import { namedDefinitions, namedModule } from "../src/metadata/named";
+import { namedStub } from "../src/typings/generate";
 
 const LABELS = `<?xml version="1.0" encoding="UTF-8"?>
 <CustomLabels xmlns="http://soap.sforce.com/2006/04/metadata">

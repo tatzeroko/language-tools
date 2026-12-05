@@ -16,6 +16,7 @@
 	],
 	"scripts": {
 		"build": "pnpm -r build",
+		"package:vsix": "node scripts/package-vsix.mjs",
 		"test": "pnpm -r --filter '!tatzeroko-vscode' --if-present run test",
 		"typecheck": "pnpm -r --if-present run typecheck",
 		"lint": "biome check .",

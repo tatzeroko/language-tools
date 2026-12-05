@@ -9,7 +9,7 @@ whose receiver is unknown is left out, so results are precise but not complete: 
 them. The server answers only what others do not: cross-language always, Apex to Apex only between
 projects and only with `tatzeroko.experimental.crossProjectApex`.
 
-## Evidence (`experiments/parsers/resolve-eval.mjs`)
+## Evidence (`experiments/parsers/resolve-eval.mjs`, archived: see [research](../research/README.md))
 
 A *contradiction* is a receiver resolved to a workspace type that lacks the member. Valid code has none.
 

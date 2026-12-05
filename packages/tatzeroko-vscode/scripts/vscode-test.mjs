@@ -1,7 +1,12 @@
 // biome-ignore-all lint/style/useNamingConvention: environment variable names
 // The only way the extension's tests start VS Code.
 //
-//   node scripts/vscode-test.mjs <default|native|coexistence>
+//   node scripts/vscode-test.mjs <default|native|coexistence> [--vsix <file>]
+//
+// With --vsix, the tests run against that packaged extension instead of this
+// folder: it is installed into the run's own extensions folder, as a user
+// installs it, and the tests are hosted by an empty extension, so nothing of
+// the source tree is loaded.
 //
 // Every run gets a fresh root folder holding its own profile (user data),
 // extensions, home folder and copy of the test workspace, and VS Code sees an
@@ -47,22 +52,6 @@ const SUITES = {
 		"salesforce.salesforcedx-vscode-apex",
 		"salesforce.salesforcedx-vscode-lwc",
 	],
-	// Investigation, not in CI: what Salesforce's LWC extension completes.
-	"lwc-completion": [
-		"salesforce.salesforcedx-vscode-core",
-		"salesforce.salesforcedx-vscode-lwc",
-	],
-	// Investigation, not in CI: which Apex definitions cross projects.
-	"apex-cross": [
-		"salesforce.salesforcedx-vscode-core",
-		"salesforce.salesforcedx-vscode-apex",
-	],
-};
-
-/** Suites with a workspace of their own; the rest use apex-workspace. */
-const FIXTURES = {
-	"lwc-completion": "lwc-completion-workspace",
-	"apex-cross": "apex-cross-workspace",
 };
 
 function createRoot(label) {
@@ -87,11 +76,7 @@ function createRoot(label) {
 		mkdirSync(path.join(dirs.home, sub), { recursive: true });
 	}
 	cpSync(
-		path.join(
-			packageRoot,
-			"test-fixtures",
-			FIXTURES[label] ?? "apex-workspace",
-		),
+		path.join(packageRoot, "test-fixtures", "apex-workspace"),
 		dirs.workspace,
 		{
 			recursive: true,
@@ -228,8 +213,30 @@ function explainKill() {
 	);
 }
 
+/** An extension with no code, to host the tests when the VSIX is tested. */
+function createTestHost(root) {
+	const host = path.join(root, "host");
+	mkdirSync(host, { recursive: true });
+	writeFileSync(
+		path.join(host, "package.json"),
+		JSON.stringify({
+			name: "test-host",
+			publisher: "tatzeroko-test",
+			version: "0.0.0",
+			engines: { vscode: "*" },
+		}),
+	);
+	return host;
+}
+
 async function main() {
 	const label = process.argv[2];
+	const vsixAt = process.argv.indexOf("--vsix");
+	const vsix =
+		vsixAt > 0 ? path.resolve(process.argv[vsixAt + 1] ?? "") : undefined;
+	if (vsix !== undefined && !existsSync(vsix)) {
+		throw new Error(`no VSIX at ${vsix}`);
+	}
 	if (!(label in SUITES)) {
 		throw new Error(`suite must be one of ${Object.keys(SUITES).join(", ")}`);
 	}
@@ -250,12 +257,24 @@ async function main() {
 		...isolatedEnv(dirs.home),
 		TZ_TEST_FILES: JSON.stringify(files),
 		TZ_TEST_WORKSPACE: dirs.workspace,
+		// The runner refuses to start unless the extension comes from there.
+		...(vsix !== undefined ? { TZ_PACKAGED_IN: dirs.extensions } : {}),
 	};
 	const isolation = [
 		`--user-data-dir=${dirs.userData}`,
 		`--extensions-dir=${dirs.extensions}`,
 	];
-	installExtensions(executable, isolation, env, SUITES[label], dirs.root);
+	let developmentPath = packageRoot;
+	const extensions = [...SUITES[label]];
+	if (vsix !== undefined) {
+		// Copied into the run's root, so every path VS Code is given is the run's.
+		const copy = path.join(dirs.root, path.basename(vsix));
+		cpSync(vsix, copy);
+		extensions.push(copy);
+		developmentPath = createTestHost(dirs.root);
+		console.log(`[vscode-test] testing the packaged extension ${vsix}`);
+	}
+	installExtensions(executable, isolation, env, extensions, dirs.root);
 
 	// As @vscode/test-electron launches tests, plus the isolation.
 	const args = [
@@ -270,7 +289,7 @@ async function main() {
 		"--disable-workspace-trust",
 		// No keychain in the isolated home: without this macOS shows a blocking dialog.
 		...(process.platform === "darwin" ? ["--use-mock-keychain"] : []),
-		`--extensionDevelopmentPath=${packageRoot}`,
+		`--extensionDevelopmentPath=${developmentPath}`,
 		`--extensionTestsPath=${path.join(packageRoot, "out/test/test/runner.js")}`,
 	];
 	assertIsolated({

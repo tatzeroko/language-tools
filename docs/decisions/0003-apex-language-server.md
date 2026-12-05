@@ -1,6 +1,6 @@
 # 3. Salesforce's Apex server stays a separate experiment
 
-PR #22's prototype remains in `packages/apex-multiproject-poc` as a reference. Nothing in the
+PR #22's prototype is archived ([research](../research/README.md)), with its [feasibility report](../research/apex-multiproject-poc.md). Nothing in the
 extension depends on it. Retested with hash-pinned releases:
 
 | | 0.11.85 (Nov 22) | 0.12.0 (Dec 1) |

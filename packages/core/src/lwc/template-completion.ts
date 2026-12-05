@@ -2,6 +2,7 @@ import type { WorkspaceModel } from "../workspace/model";
 import { propertyOfAttribute, SPECIAL_ATTRIBUTES } from "./facts";
 import type { LwcIndex } from "./lwc-index";
 
+/** A tag or attribute name offered in a template. */
 export type TemplateCompletionItem = {
 	readonly label: string;
 	readonly kind: "tag" | "attribute";
@@ -9,6 +10,7 @@ export type TemplateCompletionItem = {
 	readonly file: string;
 };
 
+/** Completion items, all replacing the same range. */
 export type TemplateCompletion = {
 	readonly items: ReadonlyArray<TemplateCompletionItem>;
 	/** What the chosen label replaces: the part of the name already typed. */
@@ -18,10 +20,11 @@ export type TemplateCompletion = {
 /** The attribute that sets a property: `recordId` is set by `record-id`. */
 export const attributeOfProperty = (property: string): string =>
 	SPECIAL_ATTRIBUTES.get(property) ??
-	property.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+	property.replace(/[A-Z]/g, (capital) => `-${capital.toLowerCase()}`);
 
+/** `childItem` as `child-item`, with no exceptions. */
 const kebab = (name: string) =>
-	name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+	name.replace(/[A-Z]/g, (capital) => `-${capital.toLowerCase()}`);
 
 /**
  * Tags of the components a template's project can use, and the `@api`
@@ -36,10 +39,18 @@ export function completeInTemplate(
 	offset: number,
 ): TemplateCompletion | undefined {
 	const project = model.projectOf(file);
-	if (!project) return undefined;
+	if (!project) {
+		return undefined;
+	}
+
 	const before = text.slice(0, offset);
 	const open = before.lastIndexOf("<");
-	if (open < 0 || before.lastIndexOf(">") > open) return undefined;
+	// Only after a `<` with no `>` since: in a start tag, or in a closing tag,
+	// which neither check below accepts.
+	if (open < 0 || before.lastIndexOf(">") > open) {
+		return undefined;
+	}
+
 	const inside = before.slice(open + 1);
 	const components = lwc.components(project);
 	const tagOf = (module: string) => {
@@ -58,26 +69,45 @@ export function completeInTemplate(
 			}))
 			.filter(({ label }) => label.startsWith(inside))
 			.sort((a, b) => (a.label < b.label ? -1 : 1));
-		return items.length > 0
-			? { items, replace: { offset: open + 1, length: inside.length } }
-			: undefined;
+		if (items.length === 0) {
+			return undefined;
+		}
+
+		return { items, replace: { offset: open + 1, length: inside.length } };
 	}
 
 	// An attribute name being typed in a component's start tag.
 	const tag = /^([a-z][a-z0-9]*-[\w-]*)\s/.exec(inside);
-	if (!tag) return undefined;
+	if (!tag) {
+		return undefined;
+	}
+
 	const rest = inside.slice(tag[0].length);
 	// Inside a value: an odd number of quotes, or right after `=`.
-	if ((rest.match(/"/g)?.length ?? 0) % 2 === 1) return undefined;
-	if ((rest.match(/'/g)?.length ?? 0) % 2 === 1) return undefined;
+	if ((rest.match(/"/g)?.length ?? 0) % 2 === 1) {
+		return undefined;
+	}
+	if ((rest.match(/'/g)?.length ?? 0) % 2 === 1) {
+		return undefined;
+	}
+	// The attribute name typed so far, possibly empty.
 	const partial = /(?:^|\s)([\w-]*)$/.exec(rest);
-	if (!partial) return undefined;
-	const module = [...components.keys()].find((m) => tagOf(m) === tag[1]);
+	if (!partial) {
+		return undefined;
+	}
+
+	const module = [...components.keys()].find(
+		(candidate) => tagOf(candidate) === tag[1],
+	);
 	const script = module && components.get(module);
-	if (!script) return undefined;
+	if (!script) {
+		return undefined;
+	}
+
+	// Attributes already written, except the one being typed.
 	const present = new Set(
 		[...rest.matchAll(/([^\s"'>/=]+)\s*(?:=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/g)]
-			.map((m) => m[1])
+			.map((match) => match[1])
 			.slice(0, partial[1] ? -1 : undefined),
 	);
 	const items = (lwc.entry(script)?.api ?? [])
@@ -91,13 +121,15 @@ export function completeInTemplate(
 		.filter((name, i, all) => all.indexOf(name) === i)
 		.sort()
 		.map((label) => ({ label, kind: "attribute" as const, file: script }));
-	return items.length > 0
-		? {
-				items,
-				replace: {
-					offset: offset - partial[1].length,
-					length: partial[1].length,
-				},
-			}
-		: undefined;
+	if (items.length === 0) {
+		return undefined;
+	}
+
+	return {
+		items,
+		replace: {
+			offset: offset - partial[1].length,
+			length: partial[1].length,
+		},
+	};
 }

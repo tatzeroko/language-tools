@@ -3,13 +3,13 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-	ApexIndex,
 	isRelevantPath,
 	normalizePath,
 	parseProject,
 	scanWorkspace,
 	WorkspaceModel,
 } from "../src";
+import { ApexIndex } from "../src/index/apex-index";
 
 const project = (root: string, manifest: object) =>
 	parseProject(`${root}/sfdx-project.json`, JSON.stringify(manifest));
