@@ -320,7 +320,9 @@ type NamedEntry = {
 	readonly doc?: string;
 };
 
-const SCHEMA_MODULE = "@salesforce/schema/";
+/** Prefix of the modules through which components import objects and fields. */
+export const SCHEMA_MODULE = "@salesforce/schema/";
+
 /** What a schema import of a field is at run time. */
 const SCHEMA_FIELD =
 	"{ readonly fieldApiName: string; readonly objectApiName: string }";
