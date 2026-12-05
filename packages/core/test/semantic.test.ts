@@ -2,12 +2,12 @@ import { describe, expect, it } from "vitest";
 import {
 	generateTypings,
 	lwcImports,
-	lwcTags,
 	parseProject,
 	SemanticWorkspace,
 	type Span,
 	WorkspaceModel,
 } from "../src";
+import { lwcTags } from "../src/lwc/facts";
 
 const field = (name: string, type: string, extra = "") =>
 	`<CustomField><fullName>${name}</fullName><type>${type}</type>${extra}</CustomField>`;

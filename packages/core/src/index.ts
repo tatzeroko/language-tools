@@ -1,20 +1,39 @@
-export * from "./apex/facts";
+/*
+ * The package's public names. Core is private to this repository, so each
+ * name is here because something outside the package uses it: the language
+ * server, the TypeScript plugin's tests, or the scripts in experiments/.
+ * Core's own tests import what they test from its module.
+ */
+
+// Apex internals that the scripts in experiments/ measure.
+export { extractApexFacts } from "./apex/facts";
 export { SymbolPool } from "./apex/symbol-pool";
-export * from "./index/apex-index";
-export * from "./index/infer";
-export * from "./index/soql";
-export * from "./lwc/facts";
-export * from "./lwc/lwc-index";
-export * from "./lwc/template-completion";
-export * from "./lwc/template-hover";
-export * from "./metadata/link-index";
-export * from "./metadata/links";
-export * from "./metadata/named";
-export * from "./metadata/named-index";
-export * from "./metadata/sobject-index";
-export * from "./semantic";
-export * from "./typings/generate";
+export { FileResolver } from "./index/infer";
+// Components and metadata, as the language server reads them.
+export { lwcImports } from "./lwc/facts";
+export {
+	completeInTemplate,
+	type TemplateCompletion,
+	type TemplateCompletionItem,
+} from "./lwc/template-completion";
+export { isNamedByPath, metadataLinks } from "./metadata/links";
+export {
+	labelUsesInApex,
+	namedKindOf,
+	namedUsesInMarkup,
+} from "./metadata/named";
+// Indexing a workspace and asking questions of it.
+export { SemanticWorkspace, type Span } from "./semantic";
+// Declarations for TypeScript.
+export {
+	expandTypings,
+	generateTypings,
+	NAMED_FILE,
+	namedExport,
+	type ProjectTypings,
+	VIRTUAL_FOLDER,
+} from "./typings/generate";
 export { originalPosition } from "./typings/source-map";
-export * from "./workspace/model";
+export { parseProject, WorkspaceModel } from "./workspace/model";
 export { isInside, normalizePath } from "./workspace/paths";
-export * from "./workspace/scan";
+export { isApexFile, isRelevantPath, scanWorkspace } from "./workspace/scan";

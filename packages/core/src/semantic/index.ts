@@ -4,7 +4,6 @@ import { lwcImports } from "../lwc/facts";
 import { LwcIndex } from "../lwc/lwc-index";
 import { LinkIndex } from "../metadata/link-index";
 import { metadataKind } from "../metadata/links";
-import type { NamedKind } from "../metadata/named";
 import { NamedIndex } from "../metadata/named-index";
 import {
 	isDescribeFile,
@@ -26,7 +25,6 @@ import type {
 	WorkspaceIndexes,
 } from "./types";
 
-export type { NamedKind };
 export type { Reference, ReferenceReport, Relation, Span } from "./types";
 
 /**
@@ -38,16 +36,22 @@ export type { Reference, ReferenceReport, Relation, Span } from "./types";
  * Paths may be given in any form; they are normalised here.
  */
 export class SemanticWorkspace implements WorkspaceIndexes {
-	model = new WorkspaceModel([]);
-	readonly apex = new ApexIndex(this.model);
-	readonly lwc = new LwcIndex(this.model);
-	readonly sobjects = new SObjectIndex(this.model);
+	/** Only `setModel` replaces it, so that the indexes always share it. */
+	private currentModel = new WorkspaceModel([]);
+	readonly apex = new ApexIndex(this.currentModel);
+	readonly lwc = new LwcIndex(this.currentModel);
+	readonly sobjects = new SObjectIndex(this.currentModel);
 	readonly links = new LinkIndex();
-	readonly named = new NamedIndex(this.model);
+	readonly named = new NamedIndex(this.currentModel);
+
+	/** The projects and package directories files are read against. */
+	get model(): WorkspaceModel {
+		return this.currentModel;
+	}
 
 	/** Replaces the model; every index that reads it follows. */
 	setModel(model: WorkspaceModel) {
-		this.model = model;
+		this.currentModel = model;
 		this.named.setModel(model);
 		this.apex.setModel(model);
 		this.lwc.setModel(model);

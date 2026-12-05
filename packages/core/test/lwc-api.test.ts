@@ -1,12 +1,6 @@
 import { describe, expect, it } from "vitest";
-import {
-	lwcApi,
-	lwcTags,
-	parseProject,
-	propertyOfAttribute,
-	SemanticWorkspace,
-	WorkspaceModel,
-} from "../src";
+import { parseProject, SemanticWorkspace, WorkspaceModel } from "../src";
+import { lwcApi, lwcTags, propertyOfAttribute } from "../src/lwc/facts";
 
 const CHILD = `import { LightningElement, api } from "lwc";
 // @api commented

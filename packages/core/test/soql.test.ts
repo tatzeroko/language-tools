@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { soqlAt } from "../src";
+import { soqlAt } from "../src/index/soql";
 
 /** What `|` (placed before a name's last character) points at. */
 function at(source: string) {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { extractApexFacts, findIdentifier, SymbolPool } from "../src";
+import { extractApexFacts, SymbolPool } from "../src";
+import { findIdentifier } from "../src/apex/facts";
 
 const facts = (text: string) => extractApexFacts(text, new SymbolPool());
 const only = (text: string) => facts(text).types[0];
